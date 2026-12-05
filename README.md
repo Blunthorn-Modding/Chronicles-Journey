@@ -13,3 +13,5 @@ Fresh checkout: clone [Chronicle Core](https://github.com/Blunthorn-Modding/Chro
 Requires separately installed Core `io.github.chronicle:chronicle_core:0.3.4-split.1`; Core is not bundled. Upgrades require explicit compatibility verification. Start with [`docs/SETUP.md`](docs/SETUP.md), [`docs/README.md`](docs/README.md), and [`docs/MIGRATION.md`](docs/MIGRATION.md).
 
 [Chronicle Core](https://github.com/Blunthorn-Modding/Chronicles) · [The Last Council](https://github.com/Blunthorn-Modding/Chronicles-The-Last-Council) · [The Quiet Below](https://github.com/Blunthorn-Modding/Chronicles-The-Quite-Below)
+
+[Contribution workflow](CONTRIBUTING.md): use pull requests into `main` and delete merged branches.

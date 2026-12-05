@@ -6,3 +6,4 @@
 - Keep Core at `0.3.4-split.1` unless an upgrade is explicitly approved and compatibility is verified.
 - Never commit secrets, worlds, runtime logs, generated builds, or caches. Do not deploy, alter EULA/authentication, or publish remotely without authorization.
 - Preserve briefs, source docs, and migration provenance; historical docs may retain old monorepo paths.
+- Merge changes into `main` through GitHub pull requests; do not push or merge directly to `main`. After a PR merges, delete its source branch and prune stale local remote-tracking refs. Preserve branches with unmerged work.
