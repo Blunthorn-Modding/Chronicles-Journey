@@ -1,0 +1,31 @@
+{
+  "schemaVersion": 1,
+  "id": "chronicle_journey",
+  "version": "${version}",
+  "name": "Chronicle Journey",
+  "description": "Prepared expeditions for Chronicle.",
+  "license": "MIT",
+  "environment": "*",
+  "custom": {
+    "chronicle_scenario": "chronicle_journey:scenario"
+  },
+  "entrypoints": {
+    "main": [
+      "io.github.chronicle.journey.Journey"
+    ]
+  },
+  "mixins": [
+    "chronicle_journey.mixins.json"
+  ],
+  "depends": {
+    "chronicle_core": "${core_dependency}",
+    "fabricloader": ">=0.19.5",
+    "fabric-api": "*",
+    "minecraft": "1.21.10",
+    "java": ">=21"
+  },
+  "contact": {
+    "sources": "https://github.com/Blunthorn-Modding/Chronicles-Journey",
+    "issues": "https://github.com/Blunthorn-Modding/Chronicles-Journey/issues"
+  }
+}

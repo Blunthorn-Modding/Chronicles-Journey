@@ -1,0 +1,249 @@
+package io.github.chronicle.journey;
+
+import com.mojang.brigadier.exceptions.CommandSyntaxException;
+import com.mojang.serialization.JsonOps;
+import io.github.chronicle.core.areas.AreaBounds;
+import io.github.chronicle.core.areas.AreaCell;
+import io.github.chronicle.core.areas.AreaSnapshot;
+import io.github.chronicle.core.authoring.AuthoringSite;
+import io.github.chronicle.core.authoring.BlockPosition;
+import io.github.chronicle.core.server.AreaChanges;
+import io.github.chronicle.core.server.AreaWorldPolicies;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.UUID;
+import net.minecraft.server.network.ServerPlayerEntity;
+import net.minecraft.block.BlockState;
+import net.minecraft.block.Blocks;
+import net.minecraft.block.entity.BlockEntity;
+import net.minecraft.block.entity.LootableContainerBlockEntity;
+import net.minecraft.nbt.NbtCompound;
+import net.minecraft.nbt.StringNbtReader;
+import net.minecraft.registry.RegistryKey;
+import net.minecraft.registry.RegistryKeys;
+import net.minecraft.registry.RegistryOps;
+import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.world.ServerWorld;
+import net.minecraft.util.Identifier;
+import net.minecraft.util.math.BlockPos;
+import net.minecraft.util.math.Box;
+
+/** Read-only inspection of a translation between two already loaded vessel footprints. */
+final class VesselInspection {
+    // This pass runs synchronously. A larger vessel needs a budgeted inspection across ticks.
+    static final int MAX_CELLS = 4096;
+    private static final int MAX_PAYLOAD_BYTES = 1024 * 1024;
+
+    private VesselInspection() {}
+
+    static Result inspect(MinecraftServer server, JourneyConfig config, Map<String, AuthoringSite> sites,
+                          String routeId, String regionId, Set<UUID> travelers) {
+        if (!server.isOnThread()) throw new IllegalStateException("Vessel inspection requires the server thread.");
+        var route = config.routes().stream().filter(entry -> entry.id().equals(routeId)).findFirst()
+                .orElseThrow(() -> new IllegalArgumentException("Unknown Journey route: " + routeId));
+        var from = config.destinations().get(route.from());
+        var to = config.destinations().get(route.to());
+        if (!(sites.get(regionId) instanceof AuthoringSite.Region region) || !region.dimension().equals(from.dimension())) {
+            throw new IllegalArgumentException("Choose a vessel Region in the route's source world.");
+        }
+        AreaBounds source = AreaBounds.from(region);
+        AreaBounds target = translate(source, point(from, sites), point(to, sites));
+        ServerWorld sourceWorld = loadedWorld(server, source);
+        ServerWorld targetWorld = loadedWorld(server, target);
+        AreaWorldPolicies.validate(server, source);
+        AreaWorldPolicies.validate(server, target);
+        requireVacantOfEntities(sourceWorld, source, "Vessel", travelers);
+        requireVacantOfEntities(targetWorld, target, "Landing footprint");
+
+        var sourceCells = new ArrayList<AreaCell>(source.cells());
+        var beforeCells = new ArrayList<AreaCell>(target.cells());
+        var afterCells = new ArrayList<AreaCell>(target.cells());
+        BlockPos sourceMin = position(source.min());
+        BlockPos targetMin = position(target.min());
+        var airStates = new LinkedHashMap<BlockState, AreaCell>();
+        int blocks = 0;
+        int blockEntities = 0;
+        long payloadBytes = 0;
+        // Same order as Core's Area snapshot codec and native writer.
+        for (int y = 0; y < source.sizeY(); y++) {
+            for (int z = 0; z < source.sizeZ(); z++) {
+                for (int x = 0; x < source.sizeX(); x++) {
+                    BlockPos origin = sourceMin.add(x, y, z);
+                    BlockPos landing = targetMin.add(x, y, z);
+                    BlockState landingState = targetWorld.getBlockState(landing);
+                    if (!landingState.isAir() || targetWorld.getBlockEntity(landing) != null) {
+                        throw new IllegalStateException("Landing footprint is occupied at " + landing.toShortString() + ".");
+                    }
+                    AreaCell before = airStates.computeIfAbsent(landingState, state -> new AreaCell(encode(server, state), null));
+                    beforeCells.add(before);
+                    BlockState state = sourceWorld.getBlockState(origin);
+                    if (state.isAir()) {
+                        sourceCells.add(airStates.computeIfAbsent(state, air -> new AreaCell(encode(server, air), null)));
+                        afterCells.add(before);
+                        continue;
+                    }
+                    if (!state.getFluidState().isEmpty()) {
+                        throw new IllegalStateException("Vessel contains fluid or a waterlogged block at " + origin.toShortString() + ".");
+                    }
+                    AreaCell sourceCell = captureCell(server, sourceWorld, source, origin, state);
+                    sourceCells.add(sourceCell);
+                    var data = readBlockEntity(sourceCell, origin);
+                    if (data != null) {
+                        payloadBytes += 3L * sourceCell.blockEntityNbt().length(); // Conservative UTF-8 upper bound.
+                        if (payloadBytes > MAX_PAYLOAD_BYTES) throw new IllegalStateException("Vessel block entity data exceeds inspection limits.");
+                        verifyReconstruction(targetWorld, state, data, landing);
+                        afterCells.add(new AreaCell(sourceCell.blockStateJson(), data.toString()));
+                        blockEntities++;
+                    } else {
+                        afterCells.add(sourceCell);
+                    }
+                    blocks++;
+                }
+            }
+        }
+        if (blocks == 0) throw new IllegalStateException("Vessel Region contains no blocks.");
+        return new Result(snapshot(source, sourceCells), snapshot(target, beforeCells), snapshot(target, afterCells), blocks, blockEntities);
+    }
+
+    private static AreaSnapshot snapshot(AreaBounds bounds, List<AreaCell> cells) {
+        var palette = new LinkedHashMap<String, Integer>();
+        var entities = new LinkedHashMap<Integer, String>();
+        int[] indices = new int[cells.size()];
+        for (int i = 0; i < indices.length; i++) {
+            AreaCell cell = cells.get(i);
+            indices[i] = palette.computeIfAbsent(cell.blockStateJson(), key -> palette.size());
+            if (cell.blockEntityNbt() != null) entities.put(i, cell.blockEntityNbt());
+        }
+        return new AreaSnapshot(bounds, List.copyOf(palette.keySet()), indices, entities);
+    }
+
+    static AreaBounds translate(AreaBounds source, AuthoringSite.Location from, AuthoringSite.Location to) {
+        if (source.cells() > MAX_CELLS) throw new IllegalArgumentException("Vessel inspection supports up to " + MAX_CELLS + " cells.");
+        if (!source.dimension().equals(from.dimension())) throw new IllegalArgumentException("Vessel and source Point must share a world.");
+        BlockPos delta = floor(to).subtract(floor(from));
+        var target = new AreaBounds(source.regionId(), to.dimension(), source.regionRevision(),
+                coordinate(position(source.min()).add(delta)), coordinate(position(source.max()).add(delta)));
+        if (overlaps(source, target)) {
+            throw new IllegalArgumentException("Vessel and landing footprints overlap.");
+        }
+        return target;
+    }
+
+    private static AuthoringSite.Location point(JourneyConfig.Destination destination, Map<String, AuthoringSite> sites) {
+        if (sites.get(destination.landingPoint()) instanceof AuthoringSite.Location point
+                && point.revision() == destination.pointRevision() && point.dimension().equals(destination.dimension())) {
+            return point;
+        }
+        throw new IllegalArgumentException(destination.label() + ": " + Journey.landingStatus(destination, sites.get(destination.landingPoint())));
+    }
+
+    static boolean sameFootprint(AreaBounds a, AreaBounds b) {
+        return a.dimension().equals(b.dimension()) && a.min().equals(b.min()) && a.max().equals(b.max());
+    }
+
+    static boolean overlaps(AreaBounds a, AreaBounds b) {
+        return a.dimension().equals(b.dimension()) && box(a).intersects(box(b));
+    }
+
+    static ServerWorld loadedWorld(MinecraftServer server, AreaBounds bounds) {
+        ServerWorld world = server.getWorld(RegistryKey.of(RegistryKeys.WORLD, Identifier.of(bounds.dimension())));
+        if (world == null) throw new IllegalStateException("World unavailable: " + bounds.dimension());
+        BlockPos min = position(bounds.min());
+        BlockPos max = position(bounds.max());
+        if (!world.isInBuildLimit(min) || !world.isInBuildLimit(max)
+                || !world.getWorldBorder().contains(min) || !world.getWorldBorder().contains(max)) {
+            throw new IllegalArgumentException("Footprint is outside the build limits or border of " + bounds.dimension() + ".");
+        }
+        for (int x = min.getX() >> 4; x <= max.getX() >> 4; x++) {
+            for (int z = min.getZ() >> 4; z <= max.getZ() >> 4; z++) {
+                if (!world.getChunkManager().isChunkLoaded(x, z)) {
+                    throw new IllegalStateException("Footprint chunk is unloaded in " + bounds.dimension() + " at " + x + ", " + z + ".");
+                }
+            }
+        }
+        return world;
+    }
+
+    static AreaCell captureCell(MinecraftServer server, ServerWorld world, AreaBounds bounds,
+                                        BlockPos pos, BlockState state) {
+        BlockEntity entity = world.getBlockEntity(pos);
+        if (entity instanceof LootableContainerBlockEntity lootable && lootable.getLootTable() != null) {
+            throw new IllegalStateException("Vessel contains an unresolved loot table at " + pos.toShortString() + ".");
+        }
+        if (state.hasBlockEntity() != (entity != null)) {
+            throw new IllegalStateException("Vessel block entity state is incomplete at " + pos.toShortString() + ".");
+        }
+        // Core snapshot capture intentionally excludes lecterns. Journey can inspect their live data separately.
+        if (state.isOf(Blocks.LECTERN)) {
+            return new AreaCell(encode(server, state), entity.createNbtWithIdentifyingData(world.getRegistryManager()).toString());
+        }
+        return AreaChanges.captureCell(server, world, pos, bounds, false);
+    }
+
+    private static String encode(MinecraftServer server, BlockState state) {
+        return BlockState.CODEC.encodeStart(RegistryOps.of(JsonOps.INSTANCE, server.getRegistryManager()), state)
+                .getOrThrow().toString();
+    }
+
+    private static NbtCompound readBlockEntity(AreaCell cell, BlockPos pos) {
+        String nbt = cell.blockEntityNbt();
+        try {
+            return nbt == null ? null : StringNbtReader.readCompound(nbt);
+        } catch (CommandSyntaxException invalid) {
+            throw new IllegalStateException("Vessel block entity data is invalid at " + pos.toShortString() + ".", invalid);
+        }
+    }
+
+    private static void verifyReconstruction(ServerWorld world, BlockState state, NbtCompound data, BlockPos landing) {
+        data.putInt("x", landing.getX());
+        data.putInt("y", landing.getY());
+        data.putInt("z", landing.getZ());
+        var rebuilt = BlockEntity.createFromNbt(landing, state, data.copy(), world.getRegistryManager());
+        if (rebuilt == null || !data.equals(rebuilt.createNbtWithIdentifyingData(world.getRegistryManager()))) {
+            throw new IllegalStateException("Block entity data did not survive reconstruction at " + landing.toShortString() + ".");
+        }
+    }
+
+    static void requireVacantOfEntities(ServerWorld world, AreaBounds bounds, String label) {
+        requireVacantOfEntities(world, bounds, label, Set.of());
+    }
+
+    static void requireVacantOfEntities(ServerWorld world, AreaBounds bounds, String label, Set<UUID> travelers) {
+        Box volume = box(bounds);
+        if (world.getPlayers().stream().anyMatch(player -> !travelers.contains(player.getUuid()) && player.getBoundingBox().intersects(volume))
+                || !world.getOtherEntities(null, volume, entity -> !(entity instanceof ServerPlayerEntity player)
+                || !travelers.contains(player.getUuid())).isEmpty()) {
+            throw new IllegalStateException(label + " contains players or other entities. Clear it for this inspection.");
+        }
+    }
+
+    static Box box(AreaBounds bounds) {
+        return new Box(bounds.min().x(), bounds.min().y(), bounds.min().z(),
+                bounds.max().x() + 1.0, bounds.max().y() + 1.0, bounds.max().z() + 1.0);
+    }
+
+    private static BlockPos floor(AuthoringSite.Location point) {
+        return BlockPos.ofFloored(point.x(), point.y(), point.z());
+    }
+
+    private static BlockPos position(BlockPosition pos) {
+        return new BlockPos(pos.x(), pos.y(), pos.z());
+    }
+
+    private static BlockPosition coordinate(BlockPos pos) {
+        return new BlockPosition(pos.getX(), pos.getY(), pos.getZ());
+    }
+
+    record Result(AreaSnapshot source, AreaSnapshot landingBefore, AreaSnapshot landingAfter,
+                  int blocks, int blockEntities) {
+        String summary() {
+            AreaBounds target = landingBefore.bounds();
+            return "Vessel inspection passed: " + blocks + " blocks, " + blockEntities + " block entities. Landing in "
+                    + target.dimension() + " from " + position(target.min()).toShortString() + " to "
+                    + position(target.max()).toShortString() + ". Inspection only; vessel stays in place.";
+        }
+    }
+}

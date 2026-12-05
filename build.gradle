@@ -1,0 +1,74 @@
+plugins {
+    id 'fabric-loom' version "${loom_version}"
+    id 'maven-publish'
+}
+
+group = project_group
+version = mod_version
+base { archivesName = project.name }
+
+repositories {
+    mavenCentral()
+    maven { url = 'https://maven.fabricmc.net/' }
+    maven {
+        url = 'https://maven.maxhenkel.de/repository/public'
+        content { includeGroup 'de.maxhenkel.voicechat' }
+    }
+    maven {
+        url = 'https://api.modrinth.com/maven'
+        content { includeGroup 'maven.modrinth' }
+    }
+    // Central staged artifacts, never a sibling source tree or bundled Core copy.
+    maven {
+        url = providers.gradleProperty('chronicle_maven_url').getOrElse(new File(rootDir.parentFile, 'packages/maven').toURI().toString())
+        content { includeModule 'io.github.chronicle', 'chronicle_core' }
+    }
+}
+
+dependencies {
+    minecraft "com.mojang:minecraft:${minecraft_version}"
+    mappings "net.fabricmc:yarn:${yarn_mappings}:v2"
+    modImplementation "net.fabricmc:fabric-loader:${loader_version}"
+    modImplementation "net.fabricmc.fabric-api:fabric-api:${fabric_api_version}"
+
+    modImplementation "io.github.chronicle:chronicle_core:${core_version}"
+    testImplementation platform('org.junit:junit-bom:5.11.4')
+    testImplementation 'org.junit.jupiter:junit-jupiter'
+    testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
+}
+
+loom {
+    splitEnvironmentSourceSets()
+    mods {
+        'chronicle_journey' {
+            sourceSet sourceSets.main
+            sourceSet sourceSets.client
+        }
+    }
+    runs {
+        client {
+            if (project.hasProperty('chronicleRunDir')) runDir = project.property('chronicleRunDir').toString()
+        }
+    }
+}
+
+java {
+    toolchain { languageVersion = JavaLanguageVersion.of(21) }
+    withSourcesJar()
+}
+tasks.withType(JavaCompile).configureEach {
+    options.release = 21
+    options.encoding = 'UTF-8'
+}
+tasks.withType(Test).configureEach {
+    def testTemp = layout.buildDirectory.dir("tmp/${name}/junit").get().asFile
+    systemProperty 'java.io.tmpdir', testTemp.absolutePath
+    doFirst { testTemp.mkdirs() }
+}
+tasks.named('test') { useJUnitPlatform() }
+tasks.withType(ProcessResources).configureEach {
+    inputs.property 'version', project.version
+    inputs.property 'core_dependency', core_dependency
+    filesMatching('fabric.mod.json') { expand version: project.version, core_dependency: core_dependency }
+}
+tasks.named('jar') { from('LICENSE'); from('NOTICE') }
