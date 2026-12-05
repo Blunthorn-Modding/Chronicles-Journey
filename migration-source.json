@@ -1,0 +1,27 @@
+{
+  "source_repository": "https://github.com/Blunthorn-Modding/Chronicles",
+  "source_commit": "03e6a3f5107ff2bf21ecae5681cbfc272304c91a",
+  "source_module": "campaigns/journey",
+  "source_files_sha256": {
+    "src/main/java/io/github/chronicle/journey/CrewBoarding.java": "0e61b0a93c917a1d7cd3e6d8a0a4da81bc37bbca17a482dacef2dc672cf73aa0",
+    "src/main/java/io/github/chronicle/journey/Journey.java": "61b635b9d3548edccebf7b08d7ab3407e2c22f75c8d7a419cb123bf28661abdc",
+    "src/main/java/io/github/chronicle/journey/JourneyConfig.java": "998509cb74a39fb1e89dda15f65f610057428f330b81b4de534acbe701b182f2",
+    "src/main/java/io/github/chronicle/journey/PassengerManifest.java": "2424643af3de4b8d97680bb612de0ddecf9af4c7861357c5381f557baef566d9",
+    "src/main/java/io/github/chronicle/journey/PassengerTravel.java": "1b228c45f9923774802e95efb25e0f43628f528bf8f9f70c62ebb2b0683f2b96",
+    "src/main/java/io/github/chronicle/journey/TransferJournal.java": "bdcce46d15bb6446b0d02338e1d40b0205096aa44ef8aaaadda6f1cf8af09f30",
+    "src/main/java/io/github/chronicle/journey/VesselInspection.java": "5fc3b7adcb1ebf7afdecf80bbf121ad5b2019e7c00398a8b8580775a8882ff66",
+    "src/main/java/io/github/chronicle/journey/VesselSupplies.java": "2aff9d21af1c21275114f11854250c57a0bd3a8d7e07635a253214970bb78b09",
+    "src/main/java/io/github/chronicle/journey/VesselTransfer.java": "9ad6f980fb629fbbf1a5a12f5ada651f0d78d6de42d25acafcdb46e0149ea9ee",
+    "src/main/java/io/github/chronicle/journey/mixin/PassengerMovementMixin.java": "99408d770cddda093b21a7e6d933c723d8be2ed8e1967cc4b2e59b0dfc906f66",
+    "src/main/java/io/github/chronicle/journey/mixin/TransferAdmissionMixin.java": "4dd72714ba556a6e565351ed037cee30750d8c10a8ff8ff8a53f16e1471f874a",
+    "src/main/resources/chronicle_journey.mixins.json": "dcb68a6661c3eae833482a5d934bd18730158a40eec8c4cfef06f9b3047ddb3c",
+    "src/main/resources/fabric.mod.json": "1c1a1350a22b6332797aeb5b78cbe531eafcd1c86cc247ce3c859a655970a487",
+    "src/test/java/io/github/chronicle/journey/CrewBoardingTest.java": "3edc1978b584d9b6c1e34fb905b1bd49eb401664a14defb56ea1c1b4a3eca426",
+    "src/test/java/io/github/chronicle/journey/JourneyConfigTest.java": "a1e417aeba323dfe9d22ff05c77b76aff022442edf844a01e33c773a8019fe12",
+    "src/test/java/io/github/chronicle/journey/TransferJournalTest.java": "58ad0ce9faf4b6b6a2be97e8c5f0eefa8092f39e4b6036838bc9129a33d8df3d"
+  },
+  "metadata_changes": [
+    "src/main/resources/fabric.mod.json"
+  ],
+  "history_backup": "../archive/migration-2026-12-05/chronicles-all-refs.bundle"
+}

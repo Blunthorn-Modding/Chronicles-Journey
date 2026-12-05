@@ -1,0 +1,240 @@
+package io.github.chronicle.journey;
+
+import com.google.gson.JsonParser;
+import com.mojang.brigadier.exceptions.CommandSyntaxException;
+import com.mojang.serialization.JsonOps;
+import io.github.chronicle.core.areas.AreaBounds;
+import io.github.chronicle.core.areas.AreaCell;
+import io.github.chronicle.core.areas.AreaSnapshot;
+import io.github.chronicle.core.campaign.SessionPhase;
+import io.github.chronicle.core.server.AreaChanges;
+import io.github.chronicle.core.server.AreaWorldPolicies;
+import io.github.chronicle.core.server.ChestAuthoring;
+import io.github.chronicle.core.server.ChronicleRuntime;
+import io.github.chronicle.core.server.MapSiteAssignments;
+import io.github.chronicle.core.server.RuntimeHolds;
+import io.github.chronicle.core.server.SessionBuilding;
+import java.io.IOException;
+import java.nio.file.Files;
+import java.util.Set;
+import java.util.UUID;
+import net.fabricmc.loader.api.FabricLoader;
+import net.minecraft.block.Block;
+import net.minecraft.block.BlockState;
+import net.minecraft.block.Blocks;
+import net.minecraft.block.entity.BlockEntity;
+import net.minecraft.nbt.StringNbtReader;
+import net.minecraft.registry.Registries;
+import net.minecraft.registry.RegistryOps;
+import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.world.ServerWorld;
+import net.minecraft.util.WorldSavePath;
+import net.minecraft.util.math.BlockPos;
+
+/** Dedicated-server transfer checkpoints for a vessel made of unbound vanilla blocks. */
+final class VesselTransfer {
+    static final String HOLD = "chronicle_journey:transfer";
+    private static final AreaCell AIR = new AreaCell("{\"Name\":\"minecraft:air\"}", null);
+
+    private VesselTransfer() {}
+
+    static void requirePilot(MinecraftServer server) throws IOException {
+        if (!server.isOnThread() || !server.isDedicated() || !Boolean.getBoolean("chronicle.journey.enableUnoccupiedTransfer")) {
+            throw new IllegalStateException("Unoccupied vessel transfer requires the opt-in dedicated Journey test server.");
+        }
+        if (ChronicleRuntime.service(server).state().phase() == SessionPhase.ACTIVE || SessionBuilding.enabled(server)
+                || RuntimeHolds.heldByOther(server, HOLD)) {
+            throw new IllegalStateException("End or pause play, leave Building Mode and resolve other holds before vessel transfer.");
+        }
+        if (!server.getPlayerManager().getPlayerList().isEmpty()) {
+            throw new IllegalStateException("All players must be disconnected for the unoccupied transfer pilot.");
+        }
+        var players = server.getSavePath(WorldSavePath.PLAYERDATA);
+        if (Files.exists(players)) {
+            try (var saved = Files.newDirectoryStream(players, "*.dat")) {
+                if (saved.iterator().hasNext()) throw new IllegalStateException("Use a disposable save with no existing player data.");
+            }
+        }
+        requireFixture(server);
+    }
+
+    static void requirePassengerPilot(MinecraftServer server) {
+        if (!server.isOnThread() || !server.isDedicated() || !Boolean.getBoolean("chronicle.journey.enablePassengerTransfer")) {
+            throw new IllegalStateException("Passenger transfer requires the opt-in dedicated Journey test server.");
+        }
+        if (SessionBuilding.enabled(server) || RuntimeHolds.heldByOther(server, HOLD)) {
+            throw new IllegalStateException("Leave Building Mode and resolve other holds before vessel transfer.");
+        }
+        ChronicleRuntime.service(server);
+        requireFixture(server);
+    }
+
+    private static void requireFixture(MinecraftServer server) {
+        var loader = FabricLoader.getInstance();
+        if (loader.isModLoaded("quiet_below") || loader.isModLoaded("last_council")
+                || !ChestAuthoring.service(server).state().bindings().isEmpty()
+                || !MapSiteAssignments.bindings(server).isEmpty() || !AreaChanges.catalog(server).areas().isEmpty()) {
+            throw new IllegalStateException("Use a Journey-only fixture without bound chests, map assignments or saved Areas.");
+        }
+    }
+
+    static void reserve(MinecraftServer server) {
+        reserve(server, null);
+    }
+
+    static void reserve(MinecraftServer server, TransferJournal.Prepared draft) {
+        Journey.holdAdmission(server, draft);
+        RuntimeHolds.hold(server, HOLD, "Journey vessel transfer is awaiting a saved checkpoint.");
+    }
+
+    static void validateSupported(MinecraftServer server, TransferJournal.Prepared draft) {
+        if (VesselInspection.overlaps(draft.source().bounds(), draft.landingBefore().bounds())) {
+            throw new IllegalStateException("Transfer footprints overlap.");
+        }
+        for (int i = 0; i < draft.source().cells(); i++) {
+            AreaCell origin = draft.source().cell(i);
+            AreaCell before = draft.landingBefore().cell(i);
+            AreaCell after = draft.landingAfter().cell(i);
+            BlockState block = decode(server, origin);
+            if (!supported(block) || origin.blockEntityNbt() != null && origin.blockEntityNbt().contains("chronicle_book")) {
+                throw new IllegalStateException("Unsupported vessel block or managed lore at " + position(draft.source().bounds(), i).toShortString() + ".");
+            }
+            if (!decode(server, before).isAir() || before.blockEntityNbt() != null
+                    || block.isAir() && !before.equals(after)
+                    || !block.isAir() && (!origin.blockStateJson().equals(after.blockStateJson())
+                    || (origin.blockEntityNbt() == null) != (after.blockEntityNbt() == null))) {
+                throw new IllegalStateException("Invalid saved landing evidence.");
+            }
+        }
+    }
+
+    static TransferJournal.Prepared resume(MinecraftServer server, TransferJournal journal, UUID id)
+            throws IOException, CommandSyntaxException {
+        var draft = journal.requirePrepared(id);
+        if (!draft.stage().committed()) throw new IllegalStateException("That transfer is not awaiting a checkpoint.");
+        var manifest = draft.passengers();
+        if (manifest == null) requirePilot(server);
+        else requirePassengerPilot(server);
+        reserve(server, draft);
+        validateSupported(server, draft);
+        var source = draft.source();
+        var before = draft.landingBefore();
+        var after = draft.landingAfter();
+        boolean placing = draft.stage() == TransferJournal.Stage.PLACING;
+        boolean arriving = draft.stage() == TransferJournal.Stage.ARRIVING;
+        Set<UUID> travelers = manifest == null ? Set.of() : manifest.travelerIds();
+        ServerWorld origin = checkedWorld(server, source.bounds(), placing || arriving ? travelers : Set.of());
+        ServerWorld landing = checkedWorld(server, before.bounds(), placing ? Set.of() : travelers);
+        if (manifest != null && !arriving) {
+            var expected = placing ? source.bounds() : after.bounds();
+            PassengerTravel.requireAt(server, manifest, expected);
+            PassengerTravel.requireSaved(server, manifest, expected);
+        }
+
+        // Check both complete footprints before any writes. Exact before/after mixtures are replayable.
+        for (int i = 0; i < source.cells(); i++) {
+            AreaCell original = source.cell(i);
+            var cleared = decode(server, original).isAir() ? original : AIR;
+            check(server, origin, source.bounds(), i, original, placing || arriving ? original : cleared);
+            check(server, landing, before.bounds(), i, placing ? before.cell(i) : after.cell(i), after.cell(i));
+        }
+        if (arriving) {
+            PassengerTravel.arrive(server, draft, origin, landing);
+            VesselInspection.requireVacantOfEntities(origin, source.bounds(), "Source vessel");
+            var updated = journal.advance(id, draft.stage(), TransferJournal.Stage.RETIRING);
+            reserve(server, updated);
+            return updated;
+        }
+        AreaSnapshot writing = placing ? after : source;
+        ServerWorld world = placing ? landing : origin;
+        for (int i = 0; i < writing.cells(); i++) {
+            AreaCell planned = writing.cell(i);
+            AreaCell done = placing || decode(server, planned).isAir() ? planned : AIR;
+            AreaCell live = read(server, world, writing.bounds(), i);
+            if (live.equals(done)) continue;
+            AreaCell expected = placing ? before.cell(i) : source.cell(i);
+            if (!live.equals(expected)) throw conflict(world, writing.bounds(), i);
+            BlockPos pos = position(writing.bounds(), i);
+            AreaWorldPolicies.validateCell(world, pos, live, done);
+            write(server, world, pos, done);
+        }
+        for (int i = 0; i < source.cells(); i++) {
+            AreaCell original = source.cell(i);
+            AreaCell wanted = placing || decode(server, original).isAir() ? original : AIR;
+            check(server, origin, source.bounds(), i, wanted, wanted);
+            check(server, landing, after.bounds(), i, after.cell(i), after.cell(i));
+        }
+        AreaWorldPolicies.durable(server, writing.bounds());
+        if (!server.saveAll(true, true, true)) throw new IOException("Minecraft did not confirm the Journey world save.");
+        var next = placing ? (manifest == null ? TransferJournal.Stage.RETIRING : TransferJournal.Stage.ARRIVING)
+                : TransferJournal.Stage.COMPLETE;
+        var completed = journal.advance(id, draft.stage(), next);
+        if (next == TransferJournal.Stage.COMPLETE) {
+            RuntimeHolds.release(server, HOLD);
+            Journey.releaseAdmission(server);
+        } else {
+            reserve(server, completed);
+        }
+        return completed;
+    }
+
+    private static boolean supported(BlockState state) {
+        var id = Registries.BLOCK.getId(state.getBlock());
+        if (!id.getNamespace().equals("minecraft") || !state.getFluidState().isEmpty()) return false;
+        String path = id.getPath();
+        return state.isAir() || state.isOf(Blocks.CHEST) || state.isOf(Blocks.BARREL) || state.isOf(Blocks.LECTERN)
+                || state.isOf(Blocks.STONE) || state.isOf(Blocks.GLASS) || path.endsWith("_planks")
+                || path.endsWith("_log") || path.endsWith("_wood") || path.endsWith("_wool") || path.endsWith("_concrete");
+    }
+
+    private static ServerWorld checkedWorld(MinecraftServer server, AreaBounds bounds, Set<UUID> travelers) {
+        ServerWorld world = VesselInspection.loadedWorld(server, bounds);
+        AreaWorldPolicies.validate(server, bounds);
+        VesselInspection.requireVacantOfEntities(world, bounds, "Transfer footprint", travelers);
+        return world;
+    }
+
+    private static AreaCell read(MinecraftServer server, ServerWorld world, AreaBounds bounds, int index) {
+        BlockPos pos = position(bounds, index);
+        return VesselInspection.captureCell(server, world, bounds, pos, world.getBlockState(pos));
+    }
+
+    private static void check(MinecraftServer server, ServerWorld world, AreaBounds bounds, int index, AreaCell before, AreaCell after) {
+        AreaCell live = read(server, world, bounds, index);
+        if (!live.equals(before) && !live.equals(after)) throw conflict(world, bounds, index);
+    }
+
+    private static IllegalStateException conflict(ServerWorld world, AreaBounds bounds, int index) {
+        return new IllegalStateException("Journey evidence conflict in " + bounds.dimension() + " at "
+                + position(bounds, index).toShortString() + ". The transfer remains reserved.");
+    }
+
+    static BlockPos position(AreaBounds b, int index) {
+        int row = index / b.sizeX();
+        return new BlockPos(b.min().x() + index % b.sizeX(), b.min().y() + row / b.sizeZ(), b.min().z() + row % b.sizeZ());
+    }
+
+    static BlockState decode(MinecraftServer server, AreaCell cell) {
+        return BlockState.CODEC.parse(RegistryOps.of(JsonOps.INSTANCE, server.getRegistryManager()),
+                JsonParser.parseString(cell.blockStateJson())).getOrThrow();
+    }
+
+    private static void write(MinecraftServer server, ServerWorld world, BlockPos pos, AreaCell cell)
+            throws CommandSyntaxException {
+        BlockState desired = decode(server, cell);
+        BlockEntity replacement = null;
+        if (cell.blockEntityNbt() != null) {
+            var nbt = StringNbtReader.readCompound(cell.blockEntityNbt());
+            replacement = BlockEntity.createFromNbt(pos, desired, nbt, server.getRegistryManager());
+            if (replacement == null) throw new IllegalStateException("Cannot reconstruct block entity at " + pos.toShortString() + ".");
+        }
+        world.removeBlockEntity(pos);
+        world.setBlockState(pos, desired, Block.FORCE_STATE_AND_SKIP_CALLBACKS_AND_DROPS | Block.NOTIFY_LISTENERS);
+        if (!world.getBlockState(pos).equals(desired)) throw new IllegalStateException("Vessel write refused at " + pos.toShortString() + ".");
+        if (replacement != null) {
+            world.addBlockEntity(replacement);
+            replacement.markDirty();
+        }
+        world.getChunk(pos).markNeedsSaving();
+    }
+}

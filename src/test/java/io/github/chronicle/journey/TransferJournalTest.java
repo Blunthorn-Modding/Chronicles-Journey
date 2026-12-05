@@ -1,0 +1,137 @@
+package io.github.chronicle.journey;
+
+import io.github.chronicle.core.areas.AreaBounds;
+import io.github.chronicle.core.areas.AreaSnapshot;
+import io.github.chronicle.core.authoring.BlockPosition;
+import java.io.IOException;
+import java.nio.ByteBuffer;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.Arrays;
+import java.util.HexFormat;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+import net.minecraft.util.math.Vec3d;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+final class TransferJournalTest {
+    @TempDir Path directory;
+    private static final String CONFIG_HASH = TransferJournal.fingerprint(new byte[] {1});
+
+    @Test
+    void reopeningRecoversExactArrivalAndDiscardIsDurable() throws IOException {
+        Path path = directory.resolve("journey-transfer.bin");
+        var journal = TransferJournal.open(path);
+        assertNull(journal.current());
+        assertFalse(Files.exists(path));
+        var evidence = evidence();
+        var draft = journal.prepare("voyage", CONFIG_HASH, evidence);
+
+        var restarted = TransferJournal.open(path);
+        assertEquals(draft, restarted.requirePrepared(draft.id()));
+        assertEquals(evidence.landingAfter().cell(0), restarted.current().landingAfter().cell(0));
+        assertThrows(IllegalStateException.class, () -> restarted.prepare("voyage", CONFIG_HASH, evidence));
+        restarted.discard(draft.id());
+        assertNull(TransferJournal.open(path).current());
+    }
+
+    @Test
+    void changedOrDamagedJournalCannotBeDiscardedOrSilentlyReopened() throws IOException {
+        Path path = directory.resolve("journey-transfer.bin");
+        var journal = TransferJournal.open(path);
+        var draft = journal.prepare("voyage", CONFIG_HASH, evidence());
+        byte[] corrupt = Files.readAllBytes(path);
+        corrupt[10] ^= 0x10;
+        Files.write(path, corrupt);
+
+        assertThrows(IOException.class, () -> journal.discard(draft.id()));
+        assertThrows(IOException.class, () -> TransferJournal.open(path));
+        assertArrayEquals(corrupt, Files.readAllBytes(path));
+    }
+
+    @Test
+    void passengerManifestSurvivesRestartAndSourceRetirementRequiresAnArrivalCheckpoint() throws IOException {
+        var sailor = new UUID(0, 1);
+        var ashore = new UUID(0, 2);
+        var manifest = new PassengerManifest(List.of(new PassengerManifest.Traveler(sailor, new Vec3d(0.5, 1, 0.5))),
+                List.of(ashore));
+        Path path = directory.resolve("journey-transfer.bin");
+        var journal = TransferJournal.open(path);
+        var draft = journal.prepare("voyage", CONFIG_HASH, evidence(3), -1, manifest);
+        journal.advance(draft.id(), TransferJournal.Stage.PREPARED, TransferJournal.Stage.PLACING);
+        assertThrows(IllegalStateException.class, () -> journal.advance(draft.id(), TransferJournal.Stage.PLACING,
+                TransferJournal.Stage.RETIRING));
+        journal.advance(draft.id(), TransferJournal.Stage.PLACING, TransferJournal.Stage.ARRIVING);
+
+        var restarted = TransferJournal.open(path);
+        assertTrue(restarted.pendingCommit());
+        var arriving = restarted.requirePrepared(draft.id());
+        assertEquals(TransferJournal.Stage.ARRIVING, arriving.stage());
+        assertEquals(manifest, arriving.passengers());
+        assertEquals(new Vec3d(2.5, 121, 1.5), manifest.travelers().getFirst().feet(arriving.landingAfter().bounds()));
+        assertThrows(IllegalStateException.class, () -> restarted.discard(draft.id()));
+        restarted.advance(draft.id(), TransferJournal.Stage.ARRIVING, TransferJournal.Stage.RETIRING);
+        restarted.advance(draft.id(), TransferJournal.Stage.RETIRING, TransferJournal.Stage.COMPLETE);
+        assertFalse(TransferJournal.open(path).pendingCommit());
+    }
+
+    @Test
+    void invalidPassengerEvidenceCannotBePrepared() throws IOException {
+        var sailor = new PassengerManifest.Traveler(new UUID(0, 1), new Vec3d(0.5, 1, 0.5));
+        assertThrows(IllegalArgumentException.class, () -> new PassengerManifest(List.of(sailor), List.of(sailor.id())));
+        assertThrows(IllegalArgumentException.class, () -> new PassengerManifest(List.of(sailor,
+                new PassengerManifest.Traveler(new UUID(0, 2), new Vec3d(0.6, 1, 0.5))), List.of()));
+        var journal = TransferJournal.open(directory.resolve("journey-transfer.bin"));
+        assertThrows(IllegalArgumentException.class, () -> journal.prepare("voyage", CONFIG_HASH, evidence(), -1,
+                new PassengerManifest(List.of(sailor), List.of())));
+        assertNull(journal.current());
+    }
+
+    @Test
+    void opensACommittedUnoccupiedTransferWrittenBeforePassengerEvidence() throws IOException {
+        Path path = directory.resolve("journey-transfer.bin");
+        var journal = TransferJournal.open(path);
+        var draft = journal.prepare("voyage", CONFIG_HASH, evidence(), 0);
+        journal.advance(draft.id(), TransferJournal.Stage.PREPARED, TransferJournal.Stage.PLACING);
+        byte[] current = Files.readAllBytes(path);
+        int bodyLength = current.length - 32 - 1; // Schema 3 ended after the fuel cell, before the manifest flag.
+        byte[] body = Arrays.copyOf(current, bodyLength);
+        ByteBuffer.wrap(body).putInt(Integer.BYTES, 3);
+        byte[] legacy = ByteBuffer.allocate(bodyLength + 32).put(body)
+                .put(HexFormat.of().parseHex(TransferJournal.fingerprint(body))).array();
+        Files.write(path, legacy);
+
+        var restarted = TransferJournal.open(path);
+        assertTrue(restarted.pendingCommit());
+        assertEquals(0, restarted.current().fuelCell());
+        assertNull(restarted.current().passengers());
+        restarted.advance(draft.id(), TransferJournal.Stage.PLACING, TransferJournal.Stage.RETIRING);
+    }
+
+    private static VesselInspection.Result evidence() {
+        return evidence(1);
+    }
+
+    private static VesselInspection.Result evidence(int height) {
+        var source = new BlockPosition(2, 100, 1);
+        var target = new BlockPosition(2, 120, 1);
+        var origin = new AreaBounds("hull", "minecraft:overworld", 1, source, new BlockPosition(2, 99 + height, 1));
+        var arrival = new AreaBounds("hull", "minecraft:the_nether", 1, target, new BlockPosition(2, 119 + height, 1));
+        var palette = List.of("{\"Name\":\"minecraft:air\"}", "{\"Name\":\"minecraft:chest\"}");
+        int[] deck = new int[height];
+        deck[0] = 1;
+        var sourceSnapshot = new AreaSnapshot(origin, palette, deck, Map.of(0, "{id:\"minecraft:chest\",x:2,y:100,z:1}"));
+        var targetSnapshot = new AreaSnapshot(arrival, palette, deck, Map.of(0, "{id:\"minecraft:chest\",x:2,y:120,z:1}"));
+        var empty = new AreaSnapshot(arrival, List.of(palette.getFirst()), new int[height], Map.of());
+        return new VesselInspection.Result(sourceSnapshot, empty, targetSnapshot, 1, 1);
+    }
+}

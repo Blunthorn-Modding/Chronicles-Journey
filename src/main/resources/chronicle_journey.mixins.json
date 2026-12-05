@@ -1,0 +1,7 @@
+{
+  "required": true,
+  "package": "io.github.chronicle.journey.mixin",
+  "compatibilityLevel": "JAVA_21",
+  "mixins": ["TransferAdmissionMixin", "PassengerMovementMixin"],
+  "injectors": { "defaultRequire": 1 }
+}
