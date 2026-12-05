@@ -20,9 +20,9 @@ replay_pid*
 .env.*
 !.env.example
 local.properties
-world/
-worlds/
-server/
-client/
-reports/
-packages/
+/world/
+/worlds/
+/server/
+/client/
+/reports/
+/packages/
