@@ -17,3 +17,8 @@ removing anything; unmerged work must be preserved.
 Keep worlds, credentials, generated builds, caches and installation packages
 out of Git. Publishing artifacts or deploying an installed world is a
 separate action from merging source changes.
+
+Before opening a PR, run `python scripts/verify_source_tracking.py`. This
+checks the migrated source inventory against Git and rejects ignore rules
+that hide client or server source packages. It complements the build: a local
+build can accidentally consume ignored source files absent from a fresh clone.
