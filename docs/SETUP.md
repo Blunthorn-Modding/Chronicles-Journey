@@ -8,7 +8,7 @@ Create landing Points using Core's Locations editor. Get each Point's ID, dimens
 
 ```json
 {
-  "schema": 1,
+  "schema": 2,
   "destinations": [
     {"id":"sky_dock","label":"Sky Dock","dimension":"minecraft:overworld","landingPoint":"dock_landing","pointRevision":1},
     {"id":"verdant_isles","label":"Verdant Isles","dimension":"journey:verdant_isles","landingPoint":"isles_landing","pointRevision":2}
@@ -16,6 +16,12 @@ Create landing Points using Core's Locations editor. Get each Point's ID, dimens
   "routes": [
     {"id":"to_isles","from":"sky_dock","to":"verdant_isles","costs":[{"item":"minecraft:coal","count":16}]},
     {"id":"to_dock","from":"verdant_isles","to":"sky_dock","costs":[{"item":"minecraft:coal","count":12}]}
+  ],
+  "requiredComponents": [
+    {"label":"Engine","blocks":[
+      {"x":0,"y":0,"z":0,"block":"minecraft:iron_block"},
+      {"x":1,"y":0,"z":0,"block":"minecraft:iron_block"}
+    ]}
   ]
 }
 ```
@@ -23,6 +29,16 @@ Create landing Points using Core's Locations editor. Get each Point's ID, dimens
 Open **Game setup → Journey expedition** as an operator after startup. It reports the configured route count, unknown cost items, world availability and landing Point validity. It checks the current Core Point revision each time the status is requested. Recheck a Point after moving it and update the Journey configuration on the next stopped edit. Fix parse errors using the server log. Routes are directional and each listed cost is a positive item count. An empty `costs` list defines a free route. Empty destination and route lists allow an initial setup with no routes.
 
 Use `/chronicle journey inspect <route> <region>` as an operator to check a candidate vessel. The region must belong to the route's source world. Quote IDs containing a colon. Journey translates the Region by the difference between the two landing Points, rounded down to their block positions. The check covers up to 4,096 cells, requires both footprints already loaded and clear of entities, and refuses blocks in the landing footprint. It reconstructs supported block entity data in memory at the new coordinates, including chests and lecterns. The vessel and cargo stay where they are. [Implementation plan](JOURNEY_IMPLEMENTATION_PLAN.md)
+
+## Physical readiness
+
+Schema 2 supports up to 16 required components with up to 64 blocks each. Every offset is measured in blocks from the vessel Region's minimum corner. The Region you use after arrival must match the translated footprint so the same offsets work on the return trip. Choose exact block IDs supported by the transfer pilot, such as `minecraft:iron_block` or `minecraft:oak_planks`.
+
+Inspection reports a missing or incorrect block for each damaged component. Preparing or confirming a departure checks the current pattern, including if someone breaks a block after preparation. Players can repair a component by replacing the required blocks. Changes elsewhere in the vessel still require the draft's block and cargo evidence to match at confirmation.
+
+An empty `requiredComponents` list leaves readiness unconfigured. Existing schema 1 saves retain that behavior automatically. To configure components in an existing save, stop the server, update `schema` to `2`, and add `requiredComponents`. Prepare a fresh draft after changing the configuration. Recovery of a committed passage uses the snapshots that were already approved.
+
+## Transfer drafts
 
 Operators can also prepare one durable draft. These commands work from the server console or in-game with operator permission level 2.
 
@@ -37,7 +53,7 @@ Preparation records snapshots in `world/chronicle/journey-transfer.bin`. Treat t
 
 ## Unoccupied transfer pilot
 
-Use a disposable dedicated server with `-Dchronicle.journey.enableUnoccupiedTransfer=true`. The pilot requires a Journey-only instance with an inactive or paused session, Building Mode off, no players or saved player data, and no bound Core chests, map assignments or saved Areas. Use loaded, empty landing footprints and supported vanilla blocks such as planks, logs, stone, glass, plain chests, barrels and lecterns. Passenger travel and managed lore are outside this pilot.
+Use a disposable dedicated server with `-Dchronicle.journey.enableUnoccupiedTransfer=true`. The pilot requires a Journey-only instance with an inactive or paused session, Building Mode off, no players or saved player data, and no bound Core chests, map assignments or saved Areas. Use loaded, empty landing footprints and supported vanilla blocks such as planks, logs, stone, glass, iron blocks, plain chests, barrels and lecterns.
 
 1. Prepare the move with `/chronicle journey transfer prepare <route> <region>`. For a paid route append the absolute `x y z` of a single chest or barrel inside the source Region. The quoted cost comes from plain item stacks in that container in slot order. Other contents and items with custom components are preserved.
 2. From the server console run `chronicle journey transfer commit <id>` after reviewing the quote. The server checks the draft again, saves its commit stage, and keeps player connections out until the move is complete.

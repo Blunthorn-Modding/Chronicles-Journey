@@ -178,12 +178,12 @@ final class VesselTransfer {
         return completed;
     }
 
-    private static boolean supported(BlockState state) {
+    static boolean supported(BlockState state) {
         var id = Registries.BLOCK.getId(state.getBlock());
         if (!id.getNamespace().equals("minecraft") || !state.getFluidState().isEmpty()) return false;
         String path = id.getPath();
         return state.isAir() || state.isOf(Blocks.CHEST) || state.isOf(Blocks.BARREL) || state.isOf(Blocks.LECTERN)
-                || state.isOf(Blocks.STONE) || state.isOf(Blocks.GLASS) || path.endsWith("_planks")
+                || state.isOf(Blocks.STONE) || state.isOf(Blocks.GLASS) || state.isOf(Blocks.IRON_BLOCK) || path.endsWith("_planks")
                 || path.endsWith("_log") || path.endsWith("_wood") || path.endsWith("_wool") || path.endsWith("_concrete");
     }
 

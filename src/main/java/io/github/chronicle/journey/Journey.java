@@ -128,7 +128,17 @@ public final class Journey implements ModInitializer {
                 passengers = CrewBoarding.manifest(server, hull, roster);
             }
             var evidence = inspect(server, setup.config(), route, region, passengers);
-            if (journal == null) return feedback(source, evidence.summary());
+            var components = setup.config().requiredComponents();
+            if (journal == null) {
+                feedback(source, evidence.summary());
+                if (!components.isEmpty()) {
+                    var problems = VesselReadiness.problems(evidence.source(), components);
+                    if (problems.isEmpty()) feedback(source, "All " + components.size() + " required components are ready.");
+                    for (String problem : problems) feedback(source, "Vessel readiness blocked. " + problem);
+                }
+                return 1;
+            }
+            VesselReadiness.requireReady(evidence.source(), components);
             int fuelCell = fuel == null ? -1 : VesselSupplies.cell(evidence.source().bounds(), fuel);
             var costs = route(setup, route).costs();
             var proposed = VesselSupplies.debitArrival(server, evidence, costs, fuelCell);
@@ -183,6 +193,7 @@ public final class Journey implements ModInitializer {
             }
         }
         var live = inspect(server, setup.config(), draft.route(), region, passengers);
+        VesselReadiness.requireReady(live.source(), setup.config().requiredComponents());
         if (!draft.source().equals(live.source())) throw new IllegalStateException("Source vessel or cargo changed since preparation.");
         draft.verify(VesselSupplies.debitArrival(server, live, route(setup, draft.route()).costs(), draft.fuelCell()));
     }
@@ -343,6 +354,7 @@ public final class Journey implements ModInitializer {
                 return;
             }
             JourneyConfig config = JourneyConfig.decode(data);
+            VesselReadiness.validateConfiguration(config.requiredComponents());
             SETUPS.put(server, new Setup(config, TransferJournal.fingerprint(data), ""));
             LOGGER.info("Loaded Journey configuration with {} destinations and {} routes", config.destinations().size(), config.routes().size());
         } catch (IOException | IllegalArgumentException failure) {
@@ -362,6 +374,9 @@ public final class Journey implements ModInitializer {
         var facts = new ArrayList<Fact>();
         facts.add(new Fact("Route network", config.destinations().size() + " destinations, " + config.routes().size() + " directed routes"));
         facts.add(new Fact("Vessel inspection", "/chronicle journey inspect <route> <region>"));
+        if (!config.requiredComponents().isEmpty()) {
+            facts.add(new Fact("Required vessel components", Integer.toString(config.requiredComponents().size())));
+        }
         facts.add(new Fact("Boarding review", "/chronicle journey boarding <region>"));
         facts.add(new Fact("Prepared transfer", "/chronicle journey transfer status"));
         List<String> invalidItems = config.routes().stream().flatMap(route -> route.costs().keySet().stream()).distinct()

@@ -7,6 +7,7 @@ This repository builds `chronicle_journey`. Common source lives under
 | --- | --- |
 | `Journey.java`, `JourneyConfig.java` | Scenario registration and prepared routes/destinations |
 | `VesselInspection.java`, `VesselSupplies.java` | Vessel footprints and physical route costs |
+| `VesselReadiness.java` | Required component patterns checked against the live source snapshot |
 | `TransferJournal.java`, `VesselTransfer.java` | Durable transfer evidence and recovery checkpoints |
 | `CrewBoarding.java`, `PassengerManifest.java`, `PassengerTravel.java` | Passenger roster, confirmation and saved arrival handling |
 

@@ -3,25 +3,29 @@ package io.github.chronicle.journey;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
+import io.github.chronicle.core.areas.AreaBounds;
 import io.github.chronicle.core.authoring.AuthoringSite;
+import io.github.chronicle.core.authoring.BlockPosition;
 import io.github.chronicle.core.books.BookConfig;
 import java.nio.ByteBuffer;
 import java.nio.charset.CharacterCodingException;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
 /** Startup-only authored expedition definitions. Live state belongs to the campaign save separately. */
-record JourneyConfig(Map<String, Destination> destinations, List<Route> routes) {
+record JourneyConfig(Map<String, Destination> destinations, List<Route> routes, List<Component> requiredComponents) {
     static final int MAX_BYTES = 128 * 1024;
 
     JourneyConfig {
         destinations = Collections.unmodifiableMap(new LinkedHashMap<>(destinations));
         routes = List.copyOf(routes);
+        requiredComponents = List.copyOf(requiredComponents);
     }
 
     record Destination(String id, String label, String dimension, String landingPoint, long pointRevision) {}
@@ -30,6 +34,12 @@ record JourneyConfig(Map<String, Destination> destinations, List<Route> routes) 
             costs = Collections.unmodifiableMap(new LinkedHashMap<>(costs));
         }
     }
+
+    record Component(String label, List<RequiredBlock> blocks) {
+        Component { blocks = List.copyOf(blocks); }
+    }
+
+    record RequiredBlock(BlockPosition offset, String block) {}
 
     static JourneyConfig decode(byte[] bytes) {
         if (bytes.length == 0 || bytes.length > MAX_BYTES) {
@@ -41,8 +51,11 @@ record JourneyConfig(Map<String, Destination> destinations, List<Route> routes) 
         } catch (CharacterCodingException badEncoding) {
             throw new IllegalArgumentException("Journey configuration must be UTF-8.", badEncoding);
         }
-        JsonObject root = object(BookConfig.strictObject(text), "configuration", "schema", "destinations", "routes");
-        integer(root.get("schema"), "schema", 1, 1);
+        JsonObject json = BookConfig.strictObject(text);
+        long schema = integer(json.get("schema"), "schema", 1, 2);
+        JsonObject root = schema == 1
+                ? object(json, "configuration", "schema", "destinations", "routes")
+                : object(json, "configuration", "schema", "destinations", "routes", "requiredComponents");
 
         Map<String, Destination> destinations = new LinkedHashMap<>();
         for (JsonElement entry : array(root, "destinations", 24)) {
@@ -78,7 +91,33 @@ record JourneyConfig(Map<String, Destination> destinations, List<Route> routes) 
             }
             routes.add(new Route(id, from, to, costs));
         }
-        return new JourneyConfig(destinations, routes);
+        return new JourneyConfig(destinations, routes, schema == 1 ? List.of() : components(root));
+    }
+
+    private static List<Component> components(JsonObject root) {
+        var result = new ArrayList<Component>();
+        var labels = new HashSet<String>();
+        for (JsonElement entry : array(root, "requiredComponents", 16)) {
+            JsonObject row = object(entry, "required component", "label", "blocks");
+            String label = string(row, "label", 80);
+            if (!labels.add(label)) throw new IllegalArgumentException("Duplicate Journey component label: " + label);
+
+            var blocks = new ArrayList<RequiredBlock>();
+            var offsets = new HashSet<BlockPosition>();
+            for (JsonElement value : array(row, "blocks", 64)) {
+                JsonObject block = object(value, "required block", "x", "y", "z", "block");
+                var offset = new BlockPosition(offset(block, "x"), offset(block, "y"), offset(block, "z"));
+                if (!offsets.add(offset)) throw new IllegalArgumentException("Repeated block position for component " + label + ".");
+                blocks.add(new RequiredBlock(offset, namespacedId(block, "block")));
+            }
+            if (blocks.isEmpty()) throw new IllegalArgumentException("Component " + label + " needs at least one block.");
+            result.add(new Component(label, blocks));
+        }
+        return result;
+    }
+
+    private static int offset(JsonObject row, String axis) {
+        return (int) integer(row.get(axis), axis, 0, AreaBounds.MAX_AXIS - 1);
     }
 
     private static JsonObject object(JsonElement value, String name, String... fields) {
@@ -126,7 +165,7 @@ record JourneyConfig(Map<String, Destination> destinations, List<Route> routes) 
     }
 
     private static long integer(JsonElement field, String name, long minimum, long maximum) {
-        if (field.isJsonPrimitive() && field.getAsJsonPrimitive().isNumber()) {
+        if (field != null && field.isJsonPrimitive() && field.getAsJsonPrimitive().isNumber()) {
             String literal = field.toString();
             if (literal.matches("[0-9]{1,19}")) {
                 try {

@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.github.chronicle.core.authoring.AuthoringSite;
+import io.github.chronicle.core.authoring.BlockPosition;
 import java.nio.charset.StandardCharsets;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
@@ -19,6 +20,9 @@ final class JourneyConfigTest {
               {"id":"return","from":"isles","to":"sky_dock","costs":[{"item":"minecraft:coal","count":12}]}
             ]}
             """;
+    private static final String COMPONENT = """
+            {"label":"Engine","blocks":[{"x":0,"y":1,"z":2,"block":"minecraft:iron_block"}]}
+            """;
 
     @Test
     void keepsDirectionAndExactPhysicalCostsIndependentOfSession() {
@@ -29,6 +33,7 @@ final class JourneyConfigTest {
         assertEquals("sky_dock", config.routes().get(1).to());
         assertEquals(Map.of("minecraft:coal", 16), config.routes().get(0).costs());
         assertEquals(Map.of("minecraft:coal", 12), config.routes().get(1).costs());
+        assertTrue(config.requiredComponents().isEmpty());
     }
 
     @Test
@@ -46,9 +51,32 @@ final class JourneyConfigTest {
     void refusesDuplicateOrUnknownFieldsAndUnsupportedSchema() {
         assertThrows(IllegalArgumentException.class, () -> decode(VALID.replace("\"schema\":1", "\"schema\":1,\"schema\":1")));
         assertThrows(IllegalArgumentException.class, () -> decode(VALID.replace("\"schema\":1", "\"schema\":2")));
+        assertThrows(IllegalArgumentException.class, () -> decode(VALID.replace("\"schema\":1", "\"schema\":3")));
+        assertThrows(IllegalArgumentException.class, () -> decode("{\"destinations\":[],\"routes\":[]}"));
         assertThrows(IllegalArgumentException.class, () -> decode(VALID.replace("\"schema\":1", "\"schema\":1,\"session\":3")));
         assertThrows(IllegalArgumentException.class, () -> JourneyConfig.decode(new byte[] {(byte) 0xc3}));
         assertThrows(IllegalArgumentException.class, () -> JourneyConfig.decode(new byte[JourneyConfig.MAX_BYTES + 1]));
+    }
+
+    @Test
+    void decodesRequiredBlocksRelativeToTheVesselRegion() {
+        var config = decode(withComponents(COMPONENT));
+        var component = config.requiredComponents().getFirst();
+        assertEquals("Engine", component.label());
+        assertEquals(new JourneyConfig.RequiredBlock(new BlockPosition(0, 1, 2), "minecraft:iron_block"),
+                component.blocks().getFirst());
+        assertEquals(config.routes(), decode(VALID).routes());
+    }
+
+    @Test
+    void refusesEmptyComponentsAndAmbiguousOrInvalidOffsets() {
+        assertThrows(IllegalArgumentException.class, () -> decode(withComponents(COMPONENT + "," + COMPONENT)));
+        assertThrows(IllegalArgumentException.class, () -> decode(withComponents(COMPONENT.replace("\"x\":0", "\"x\":-1"))));
+        assertThrows(IllegalArgumentException.class, () -> decode(withComponents(COMPONENT.replace("\"z\":2", "\"z\":512"))));
+        assertThrows(IllegalArgumentException.class, () -> decode(withComponents(COMPONENT.replace(
+                "\"blocks\":[{\"x\":0,\"y\":1,\"z\":2,\"block\":\"minecraft:iron_block\"}]", "\"blocks\":[]"))));
+        assertThrows(IllegalArgumentException.class, () -> decode(withComponents(COMPONENT.replace("}]}",
+                "},{\"x\":0,\"y\":1,\"z\":2,\"block\":\"minecraft:stone\"}]}"))));
     }
 
     @Test
@@ -65,5 +93,9 @@ final class JourneyConfigTest {
 
     private static JourneyConfig decode(String content) {
         return JourneyConfig.decode(content.getBytes(StandardCharsets.UTF_8));
+    }
+
+    private static String withComponents(String components) {
+        return VALID.replace("\"schema\":1", "\"schema\":2,\"requiredComponents\":[" + components + "]");
     }
 }
