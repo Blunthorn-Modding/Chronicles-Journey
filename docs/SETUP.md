@@ -1,6 +1,6 @@
 # Chronicle Journey development setup
 
-First stage Core as described in the repository README. Build with `gradlew.bat build` from the repository root, or use `powershell -NoProfile -ExecutionPolicy Bypass -File ./dev.ps1 -Task build -Offline` with the workspace's cached toolchain. The remapped Journey jar is under `build/libs`. Install it with Core `0.3.4-split.1`, Fabric Loader and Fabric API on a disposable test instance. The runtime dependency is pinned in `gradle.properties`.
+First stage Core as described in the repository README. Build with `gradlew.bat build` from the repository root, or use `powershell -NoProfile -ExecutionPolicy Bypass -File ./dev.ps1 -Task build -Offline` with the workspace's cached toolchain. The remapped Journey jar is under `build/libs`. Install it with Core `0.4.0`, Fabric Loader and Fabric API on a disposable test instance. The runtime dependency is pinned in `gradle.properties`.
 
 If the test server has several scenarios installed, use `{"schema":1,"scenarioId":"chronicle_journey:scenario"}` in `config/chronicle/scenario-selection.json`. Use a fresh Journey save. Chronicle records the chosen scenario in the save when it starts.
 
@@ -22,7 +22,7 @@ Create landing Points using Core's Locations editor. Get each Point's ID, dimens
 
 Open **Game setup → Journey expedition** as an operator after startup. It reports the configured route count, unknown cost items, world availability and landing Point validity. It checks the current Core Point revision each time the status is requested. Recheck a Point after moving it and update the Journey configuration on the next stopped edit. Fix parse errors using the server log. Routes are directional and each listed cost is a positive item count. An empty `costs` list defines a free route. Empty destination and route lists allow an initial setup with no routes.
 
-Use `/chronicle journey inspect <route> <region>` as an operator to check a candidate vessel. The region must belong to the route's source world. Quote IDs containing a colon. Journey translates the Region by the difference between the two landing Points, rounded down to their block positions. The check covers up to 4,096 cells, requires both footprints already loaded and clear of entities, and refuses blocks in the landing footprint. It reconstructs supported block entity data in memory at the new coordinates, including chests and lecterns. The vessel and cargo stay where they are. [Implementation plan](../../docs/JOURNEY_IMPLEMENTATION_PLAN.md)
+Use `/chronicle journey inspect <route> <region>` as an operator to check a candidate vessel. The region must belong to the route's source world. Quote IDs containing a colon. Journey translates the Region by the difference between the two landing Points, rounded down to their block positions. The check covers up to 4,096 cells, requires both footprints already loaded and clear of entities, and refuses blocks in the landing footprint. It reconstructs supported block entity data in memory at the new coordinates, including chests and lecterns. The vessel and cargo stay where they are. [Implementation plan](JOURNEY_IMPLEMENTATION_PLAN.md)
 
 Operators can also prepare one durable draft. These commands work from the server console or in-game with operator permission level 2.
 
