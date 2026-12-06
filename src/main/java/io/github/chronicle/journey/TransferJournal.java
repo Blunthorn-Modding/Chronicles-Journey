@@ -1,5 +1,6 @@
 package io.github.chronicle.journey;
 
+import io.github.chronicle.core.areas.AreaBounds;
 import io.github.chronicle.core.areas.AreaSnapshot;
 import io.github.chronicle.core.areas.AreaSnapshotCodec;
 import io.github.chronicle.core.authoring.AuthoringSite;
@@ -13,12 +14,15 @@ import java.nio.file.Path;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.HexFormat;
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.List;
 import java.util.UUID;
 
 /** World-owned evidence for one prepared move. Publication never applies a world effect. */
 final class TransferJournal {
     private static final int MAGIC = 0x4a545246; // JTRF
-    private static final int SCHEMA = 4;
+    private static final int SCHEMA = 5;
     private static final int CHECKSUM_BYTES = 32;
     private static final int MAX_BYTES = 8 * 1024 * 1024;
     private final AtomicDataFile file;
@@ -56,13 +60,22 @@ final class TransferJournal {
 
     Prepared prepare(String route, String configHash, VesselInspection.Result evidence, int fuelCell,
                      PassengerManifest passengers) throws IOException {
+        return prepare(route, configHash, evidence, legacyStore(fuelCell), passengers, null);
+    }
+
+    Prepared prepare(String route, String configHash, VesselInspection.Result evidence, List<Integer> stores,
+                     PassengerManifest passengers, Leg leg) throws IOException {
         requireEmpty();
-        if (state != null && !VesselInspection.sameFootprint(
-                state.stage() == Stage.COMPLETE ? state.landingAfter().bounds() : state.source().bounds(), evidence.source().bounds())) {
-            throw new IllegalStateException("Use the vessel's last committed arrival footprint as the source.");
+        if (state != null) {
+            if (!VesselInspection.sameFootprint(state.dockedBounds(), evidence.source().bounds())) {
+                throw new IllegalStateException("Use the vessel's last committed arrival footprint as the source.");
+            }
+            if (leg != null && state.leg() != null && !state.dockedDestination().equals(leg.from())) {
+                throw new IllegalStateException("Choose a route from the vessel's current destination.");
+            }
         }
         var next = new Prepared(UUID.randomUUID(), route, configHash, evidence.source(), evidence.landingBefore(),
-                evidence.landingAfter(), Stage.PREPARED, state != null, fuelCell, passengers);
+                evidence.landingAfter(), Stage.PREPARED, state != null, stores, passengers, leg);
         publish(next);
         return next;
     }
@@ -128,9 +141,15 @@ final class TransferJournal {
                 writeSnapshot(out, draft.landingAfter());
                 out.writeUTF(draft.stage().name());
                 out.writeBoolean(draft.knownOrigin());
-                out.writeInt(draft.fuelCell());
+                out.writeByte(draft.stores().size());
+                for (int store : draft.stores()) out.writeInt(store);
                 out.writeBoolean(draft.passengers() != null);
                 if (draft.passengers() != null) draft.passengers().write(out);
+                out.writeBoolean(draft.leg() != null);
+                if (draft.leg() != null) {
+                    out.writeUTF(draft.leg().from());
+                    out.writeUTF(draft.leg().to());
+                }
             }
             out.write(digest(buffer.toByteArray()));
         }
@@ -169,11 +188,23 @@ final class TransferJournal {
         var after = readSnapshot(in);
         Stage stage = schema == 1 ? Stage.PREPARED : Stage.valueOf(in.readUTF());
         boolean knownOrigin = schema >= 2 && in.readBoolean();
-        int fuelCell = schema >= 3 ? in.readInt() : -1;
+        List<Integer> stores = schema >= 5 ? readStores(in) : legacyStore(schema >= 3 ? in.readInt() : -1);
         PassengerManifest passengers = schema >= 4 && in.readBoolean() ? PassengerManifest.read(in) : null;
-        return new Prepared(id, route, hash, source, before, after, stage, knownOrigin, fuelCell, passengers);
+        Leg leg = schema >= 5 && in.readBoolean() ? new Leg(in.readUTF(), in.readUTF()) : null;
+        return new Prepared(id, route, hash, source, before, after, stage, knownOrigin, stores, passengers, leg);
     }
 
+    private static List<Integer> readStores(DataInputStream in) throws IOException {
+        int size = in.readUnsignedByte();
+        if (size > JourneyConfig.Vessel.MAX_STORES) throw new IOException("Too many Journey supply stores.");
+        var stores = new ArrayList<Integer>(size);
+        for (int index = 0; index < size; index++) stores.add(in.readInt());
+        return stores;
+    }
+
+    private static List<Integer> legacyStore(int cell) {
+        return cell == -1 ? List.of() : List.of(cell);
+    }
     private static void writeSnapshot(DataOutputStream out, AreaSnapshot snapshot) throws IOException {
         byte[] bytes = AreaSnapshotCodec.encode(snapshot).bytes();
         out.writeInt(bytes.length);
@@ -198,8 +229,17 @@ final class TransferJournal {
         }
     }
 
+    record Leg(String from, String to) {
+        Leg {
+            if (!AuthoringSite.ID.matcher(from).matches() || !AuthoringSite.ID.matcher(to).matches() || from.equals(to)) {
+                throw new IllegalArgumentException("Invalid Journey destination evidence.");
+            }
+        }
+    }
+
     record Prepared(UUID id, String route, String configHash, AreaSnapshot source, AreaSnapshot landingBefore,
-                    AreaSnapshot landingAfter, Stage stage, boolean knownOrigin, int fuelCell, PassengerManifest passengers) {
+                    AreaSnapshot landingAfter, Stage stage, boolean knownOrigin, List<Integer> stores,
+                    PassengerManifest passengers, Leg leg) {
         Prepared {
             if (!AuthoringSite.ID.matcher(route).matches() || !configHash.matches("[0-9a-f]{64}")) {
                 throw new IllegalArgumentException("Invalid Journey route or configuration fingerprint.");
@@ -214,7 +254,11 @@ final class TransferJournal {
             if (stage == Stage.DISCARDED && !knownOrigin) {
                 throw new IllegalArgumentException("Invalid Journey transfer origin.");
             }
-            if (fuelCell < -1 || fuelCell >= source.cells()) throw new IllegalArgumentException("Invalid Journey fuel container index.");
+            stores = List.copyOf(stores);
+            if (stores.size() > JourneyConfig.Vessel.MAX_STORES || new HashSet<>(stores).size() != stores.size()
+                    || stores.stream().anyMatch(cell -> cell < 0 || cell >= source.cells())) {
+                throw new IllegalArgumentException("Invalid Journey supply store indices.");
+            }
             if (stage == Stage.ARRIVING && passengers == null) throw new IllegalArgumentException("Missing Journey passenger evidence.");
             if (passengers != null) {
                 passengers.validateBounds(origin);
@@ -222,7 +266,13 @@ final class TransferJournal {
             }
         }
 
-        Prepared at(Stage next) { return new Prepared(id, route, configHash, source, landingBefore, landingAfter, next, knownOrigin, fuelCell, passengers); }
+        AreaBounds dockedBounds() { return stage == Stage.COMPLETE ? landingAfter.bounds() : source.bounds(); }
+
+        String dockedDestination() { return stage == Stage.COMPLETE ? leg.to() : leg.from(); }
+
+        Prepared at(Stage next) {
+            return new Prepared(id, route, configHash, source, landingBefore, landingAfter, next, knownOrigin, stores, passengers, leg);
+        }
 
         void verify(VesselInspection.Result live) {
             if (!source.equals(live.source())) throw new IllegalStateException("Source vessel or cargo changed since preparation.");

@@ -40,16 +40,13 @@ final class VesselInspection {
     private VesselInspection() {}
 
     static Result inspect(MinecraftServer server, JourneyConfig config, Map<String, AuthoringSite> sites,
-                          String routeId, String regionId, Set<UUID> travelers) {
+                          JourneyConfig.Route route, AreaBounds source, Set<UUID> travelers) {
         if (!server.isOnThread()) throw new IllegalStateException("Vessel inspection requires the server thread.");
-        var route = config.routes().stream().filter(entry -> entry.id().equals(routeId)).findFirst()
-                .orElseThrow(() -> new IllegalArgumentException("Unknown Journey route: " + routeId));
         var from = config.destinations().get(route.from());
         var to = config.destinations().get(route.to());
-        if (!(sites.get(regionId) instanceof AuthoringSite.Region region) || !region.dimension().equals(from.dimension())) {
+        if (!source.dimension().equals(from.dimension())) {
             throw new IllegalArgumentException("Choose a vessel Region in the route's source world.");
         }
-        AreaBounds source = AreaBounds.from(region);
         AreaBounds target = translate(source, point(from, sites), point(to, sites));
         ServerWorld sourceWorld = loadedWorld(server, source);
         ServerWorld targetWorld = loadedWorld(server, target);

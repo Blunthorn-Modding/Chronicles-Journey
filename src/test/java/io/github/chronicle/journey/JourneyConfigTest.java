@@ -95,6 +95,21 @@ final class JourneyConfigTest {
     }
 
     @Test
+    void schemaFourRegistersAnInitialRegionAndOrderedSupplyStores() {
+        String config = withComponents(COMPONENT).replace("\"schema\":2", """
+                "schema":4,"vessel":{"name":"Wayfarer","initialDestination":"sky_dock","region":"hull",
+                  "regionRevision":2,"stores":[{"x":3,"y":1,"z":0},{"x":0,"y":1,"z":0}]}
+                """.strip());
+        var vessel = decode(config).vessel();
+        assertEquals("sky_dock", vessel.initialDestination());
+        assertEquals(2, vessel.regionRevision());
+        assertEquals(java.util.List.of(new BlockPosition(3, 1, 0), new BlockPosition(0, 1, 0)), vessel.stores());
+        assertThrows(IllegalArgumentException.class, () -> decode(config.replace("\"x\":3", "\"x\":0")));
+        assertThrows(IllegalArgumentException.class, () -> decode(config.replace("\"initialDestination\":\"sky_dock\"",
+                "\"initialDestination\":\"missing\"")));
+    }
+
+    @Test
     void distinguishesMissingMovedAndCrossWorldLandingPoints() {
         var destination = decode(VALID).destinations().get("isles");
         assertTrue(Journey.landingStatus(destination, null).startsWith("Missing"));

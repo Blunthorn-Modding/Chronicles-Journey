@@ -19,7 +19,7 @@ import java.util.Map;
 import java.util.Set;
 
 /** Startup-only authored expedition definitions. Live state belongs to the campaign save separately. */
-record JourneyConfig(Map<String, Destination> destinations, List<Route> routes, List<Component> requiredComponents) {
+record JourneyConfig(Map<String, Destination> destinations, List<Route> routes, List<Component> requiredComponents, Vessel vessel) {
     static final int MAX_BYTES = 128 * 1024;
 
     JourneyConfig {
@@ -43,6 +43,11 @@ record JourneyConfig(Map<String, Destination> destinations, List<Route> routes, 
 
     record RequiredBlock(BlockPosition offset, String block) {}
 
+    record Vessel(String name, String initialDestination, String region, long regionRevision, List<BlockPosition> stores) {
+        static final int MAX_STORES = 16;
+        Vessel { stores = List.copyOf(stores); }
+    }
+
     static JourneyConfig decode(byte[] bytes) {
         if (bytes.length == 0 || bytes.length > MAX_BYTES) {
             throw new IllegalArgumentException("Journey configuration must contain 1 to 131,072 bytes.");
@@ -54,10 +59,12 @@ record JourneyConfig(Map<String, Destination> destinations, List<Route> routes, 
             throw new IllegalArgumentException("Journey configuration must be UTF-8.", badEncoding);
         }
         JsonObject json = BookConfig.strictObject(text);
-        long schema = integer(json.get("schema"), "schema", 1, 3);
-        JsonObject root = schema == 1
-                ? object(json, "configuration", "schema", "destinations", "routes")
-                : object(json, "configuration", "schema", "destinations", "routes", "requiredComponents");
+        long schema = integer(json.get("schema"), "schema", 1, 4);
+        JsonObject root = switch ((int) schema) {
+            case 1 -> object(json, "configuration", "schema", "destinations", "routes");
+            case 4 -> object(json, "configuration", "schema", "destinations", "routes", "requiredComponents", "vessel");
+            default -> object(json, "configuration", "schema", "destinations", "routes", "requiredComponents");
+        };
 
         Map<String, Destination> destinations = new LinkedHashMap<>();
         for (JsonElement entry : array(root, "destinations", 24)) {
@@ -72,7 +79,7 @@ record JourneyConfig(Map<String, Destination> destinations, List<Route> routes, 
 
         List<Route> routes = new ArrayList<>();
         for (JsonElement entry : array(root, "routes", 128)) {
-            boolean gated = schema == 3 && entry.isJsonObject() && entry.getAsJsonObject().has("discovery");
+            boolean gated = schema >= 3 && entry.isJsonObject() && entry.getAsJsonObject().has("discovery");
             JsonObject row = gated ? object(entry, "route", "id", "from", "to", "costs", "discovery")
                     : object(entry, "route", "id", "from", "to", "costs");
             String id = siteId(row, "id");
@@ -95,7 +102,23 @@ record JourneyConfig(Map<String, Destination> destinations, List<Route> routes, 
             }
             routes.add(new Route(id, from, to, costs, gated ? discovery(row.get("discovery")) : null));
         }
-        return new JourneyConfig(destinations, routes, schema == 1 ? List.of() : components(root));
+        Vessel vessel = schema == 4 ? vessel(root.get("vessel"), destinations) : null;
+        return new JourneyConfig(destinations, routes, schema == 1 ? List.of() : components(root), vessel);
+    }
+
+    private static Vessel vessel(JsonElement entry, Map<String, Destination> destinations) {
+        JsonObject row = object(entry, "vessel", "name", "initialDestination", "region", "regionRevision", "stores");
+        String initial = siteId(row, "initialDestination");
+        if (!destinations.containsKey(initial)) throw new IllegalArgumentException("The vessel needs a configured initial destination.");
+        var stores = new ArrayList<BlockPosition>();
+        for (JsonElement value : array(row, "stores", Vessel.MAX_STORES)) {
+            var store = object(value, "vessel store", "x", "y", "z");
+            var position = new BlockPosition(offset(store, "x"), offset(store, "y"), offset(store, "z"));
+            if (stores.contains(position)) throw new IllegalArgumentException("Repeated Journey supply store position.");
+            stores.add(position);
+        }
+        return new Vessel(string(row, "name", 80), initial, siteId(row, "region"),
+                integer(row.get("regionRevision"), "regionRevision", 1, Long.MAX_VALUE), stores);
     }
 
     private static Discovery discovery(JsonElement entry) {

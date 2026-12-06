@@ -29,7 +29,7 @@ final class RouteDiscoveryTest {
 
     @Test
     void chartProjectsOnlyStartingRoutesAndRoutesRevealedByTheBoundClue() {
-        var graph = new JourneyConfig(Map.of(), List.of(START, HIDDEN), List.of());
+        var graph = new JourneyConfig(Map.of(), List.of(START, HIDDEN), List.of(), null);
         assertEquals(List.of(START), RouteDiscovery.knownRoutes(graph, Map.of()));
         for (String source : List.of(FOUND, OPENED)) {
             var event = execution(source, BOOK, EventOccurrencePolicy.ONCE, PlayState.DeliverySource.SYSTEM, SAILOR);

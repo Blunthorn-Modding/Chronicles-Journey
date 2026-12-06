@@ -28,9 +28,8 @@ final class CrewBoarding {
 
     private CrewBoarding() {}
 
-    static List<Entry> review(MinecraftServer server, AuthoringSite.Region region) {
+    static List<Entry> review(MinecraftServer server, AreaBounds bounds) {
         if (!server.isOnThread()) throw new IllegalStateException("Boarding review requires the server thread.");
-        AreaBounds bounds = AreaBounds.from(region);
         var source = VesselInspection.loadedWorld(server, bounds);
         var state = Departures.state(server);
         if (state.concluded().isPresent()) throw new IllegalStateException("The campaign has concluded.");
@@ -61,10 +60,9 @@ final class CrewBoarding {
         return List.copyOf(entries);
     }
 
-    static PassengerManifest manifest(MinecraftServer server, AuthoringSite.Region region, List<Entry> roster) {
+    static PassengerManifest manifest(MinecraftServer server, AreaBounds bounds, List<Entry> roster) {
         var travelers = new ArrayList<PassengerManifest.Traveler>();
         var ashore = new ArrayList<UUID>();
-        var bounds = AreaBounds.from(region);
         for (var entry : roster) {
             switch (entry.position()) {
                 case ABOARD -> {

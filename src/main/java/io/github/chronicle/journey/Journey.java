@@ -3,6 +3,7 @@ package io.github.chronicle.journey;
 import com.mojang.brigadier.arguments.StringArgumentType;
 import com.mojang.brigadier.builder.RequiredArgumentBuilder;
 import com.mojang.brigadier.exceptions.CommandSyntaxException;
+import io.github.chronicle.core.areas.AreaBounds;
 import io.github.chronicle.core.authoring.AuthoringSite;
 import io.github.chronicle.core.menu.CoreMenuModel.Fact;
 import io.github.chronicle.core.persistence.AtomicDataFile;
@@ -75,7 +76,8 @@ public final class Journey implements ModInitializer {
                             discard(context.getSource(), UuidArgumentType.getUuid(context, "id")))));
             dispatcher.register(literal("chronicle").then(literal("journey")
                     .then(literal("routes").executes(context -> showRoutes(context.getSource())))
-                    .then(literal("boarding").requires(Journey::operator).then(argument("region", StringArgumentType.string()).executes(context ->
+                    .then(literal("boarding").requires(Journey::operator).executes(context -> boarding(context.getSource(), null))
+                            .then(argument("region", StringArgumentType.string()).executes(context ->
                             boarding(context.getSource(), StringArgumentType.getString(context, "region")))))
                     .then(literal("inspect").requires(Journey::operator).then(captureArguments(Capture.INSPECT)))
                     .then(literal("passage").requires(Journey::operator).then(literal("prepare").then(captureArguments(Capture.PASSAGE)))
@@ -98,6 +100,14 @@ public final class Journey implements ModInitializer {
                 throw new IllegalStateException("The Journey chart is available to enrolled crew.");
             }
             var config = requireSetup(server).config();
+            if (config.vessel() != null) {
+                var journal = requireJournal(server);
+                if (journal.pendingCommit()) feedback(source, config.vessel().name() + " is in passage.");
+                else {
+                    var dock = registeredDock(server, config);
+                    feedback(source, config.vessel().name() + " is docked at " + config.destinations().get(dock.destination()).label() + ".");
+                }
+            }
             var routes = RouteDiscovery.knownRoutes(config, executions(server));
             if (routes.isEmpty()) return feedback(source, "The crew has no known Journey routes.");
             var destinations = config.destinations();
@@ -107,7 +117,7 @@ public final class Journey implements ModInitializer {
                         + " (" + route.id() + ")");
             }
             return 1;
-        } catch (IllegalStateException failure) {
+        } catch (IOException | IllegalArgumentException | IllegalStateException failure) {
             return failure(source, failure);
         }
     }
@@ -115,12 +125,17 @@ public final class Journey implements ModInitializer {
     private static int boarding(ServerCommandSource source, String regionId) {
         try {
             var server = source.getServer();
-            var region = vesselRegion(server, regionId);
-            var roster = CrewBoarding.review(server, region);
-            source.sendFeedback(() -> Text.literal("Journey boarding preview for " + region.id() + "."), false);
+            var setup = regionId == null ? requireSetup(server) : SETUPS.get(server);
+            var config = setup == null ? null : setup.config();
+            var vessel = config == null ? null : config.vessel();
+            if (vessel != null && regionId != null) throw new IllegalArgumentException("Use boarding without a Region for the registered vessel.");
+            var bounds = vessel == null ? AreaBounds.from(vesselRegion(server, regionId)) : registeredDock(server, config).bounds();
+            var roster = CrewBoarding.review(server, bounds);
+            String name = vessel == null ? bounds.regionId() : vessel.name();
+            source.sendFeedback(() -> Text.literal("Journey boarding preview for " + name + "."), false);
             for (String line : CrewBoarding.summary(roster)) source.sendFeedback(() -> Text.literal(line), false);
             return 1;
-        } catch (IllegalArgumentException | IllegalStateException failure) {
+        } catch (IOException | IllegalArgumentException | IllegalStateException failure) {
             return failure(source, failure);
         }
     }
@@ -132,7 +147,8 @@ public final class Journey implements ModInitializer {
         if (action != Capture.INSPECT) region.then(argument("fuel", BlockPosArgumentType.blockPos()).executes(context -> capture(
                 context.getSource(), StringArgumentType.getString(context, "route"),
                 StringArgumentType.getString(context, "region"), action, BlockPosArgumentType.getBlockPos(context, "fuel"))));
-        return argument("route", StringArgumentType.string()).suggests((context, builder) -> {
+        return argument("route", StringArgumentType.string()).executes(context -> capture(context.getSource(),
+                StringArgumentType.getString(context, "route"), null, action, null)).suggests((context, builder) -> {
             var server = context.getSource().getServer();
             Setup setup = SETUPS.get(server);
             var routes = setup == null || setup.config() == null ? List.<JourneyConfig.Route>of()
@@ -146,19 +162,20 @@ public final class Journey implements ModInitializer {
         MinecraftServer server = source.getServer();
         try {
             Setup setup = requireSetup(server);
-            var selectedRoute = knownRoute(server, setup.config(), route);
+            var config = setup.config();
+            var selectedRoute = knownRoute(server, config, route);
             TransferJournal journal = action == Capture.INSPECT ? null : requireJournal(server);
             if (journal != null) journal.requireEmpty();
+            var bounds = sourceBounds(server, config, selectedRoute, region);
             List<CrewBoarding.Entry> roster = List.of();
             PassengerManifest passengers = null;
             if (action == Capture.PASSAGE) {
                 VesselTransfer.requirePassengerPilot(server);
-                var hull = vesselRegion(server, region);
-                roster = CrewBoarding.review(server, hull);
-                passengers = CrewBoarding.manifest(server, hull, roster);
+                roster = CrewBoarding.review(server, bounds);
+                passengers = CrewBoarding.manifest(server, bounds, roster);
             }
-            var evidence = inspect(server, setup.config(), route, region, passengers);
-            var components = setup.config().requiredComponents();
+            var evidence = inspect(server, config, selectedRoute, bounds, passengers);
+            var components = config.requiredComponents();
             if (journal == null) {
                 feedback(source, evidence.summary());
                 if (!components.isEmpty()) {
@@ -169,14 +186,19 @@ public final class Journey implements ModInitializer {
                 return 1;
             }
             VesselReadiness.requireReady(evidence.source(), components);
-            int fuelCell = fuel == null ? -1 : VesselSupplies.cell(evidence.source().bounds(), fuel);
             var costs = selectedRoute.costs();
-            var proposed = VesselSupplies.debitArrival(server, evidence, costs, fuelCell);
-            var draft = journal.prepare(route, setup.configHash(), proposed, fuelCell, passengers);
+            var stores = stores(config, bounds, fuel, costs.isEmpty());
+            var supplies = VesselSupplies.quote(server, evidence, costs, stores);
+            var leg = config.vessel() == null ? null : new TransferJournal.Leg(selectedRoute.from(), selectedRoute.to());
+            var draft = journal.prepare(route, setup.configHash(), supplies.evidence(), stores, passengers, leg);
             String quote = costs.isEmpty() ? "Free route." : "Arrival cost: " + costs.entrySet().stream()
                     .map(item -> item.getValue() + " " + item.getKey()).collect(Collectors.joining(", ")) + ".";
-            if (passengers == null) return feedback(source, "Prepared Journey transfer " + draft.id() + ". " + quote + " The vessel stays in place.");
-            feedback(source, "Prepared Journey passage " + draft.id() + ". " + quote);
+            feedback(source, "Prepared Journey " + (passengers == null ? "transfer " : "passage ") + draft.id() + ". " + quote
+                    + (passengers == null ? " The vessel stays in place." : ""));
+            for (var total : supplies.totals()) {
+                feedback(source, total.item() + " • " + total.aboard() + " aboard, " + total.remaining() + " after arrival.");
+            }
+            if (passengers == null) return 1;
             for (String line : CrewBoarding.summary(roster)) feedback(source, line);
             return feedback(source, "Hold your deck positions. To approve this split, use /chronicle journey passage confirm " + draft.id() + ".");
         } catch (IOException | IllegalArgumentException | IllegalStateException failure) {
@@ -185,16 +207,34 @@ public final class Journey implements ModInitializer {
     }
 
     private static AuthoringSite.Region vesselRegion(MinecraftServer server, String id) {
+        if (id == null) throw new IllegalArgumentException("Specify a vessel Region or configure a registered vessel.");
         var site = AuthoringRuntime.get(server).service().state().sites().get(id);
         if (!(site instanceof AuthoringSite.Region hull)) throw new IllegalArgumentException("Choose a vessel Region.");
         return hull;
     }
 
-    private static VesselInspection.Result inspect(MinecraftServer server, JourneyConfig config, String route, String region,
+    private static VesselRegistration.Dock registeredDock(MinecraftServer server, JourneyConfig config) throws IOException {
+        return VesselRegistration.current(config, AuthoringRuntime.get(server).service().state().sites(), requireJournal(server).current());
+    }
+
+    private static AreaBounds sourceBounds(MinecraftServer server, JourneyConfig config, JourneyConfig.Route route, String region)
+            throws IOException {
+        if (config.vessel() == null) return AreaBounds.from(vesselRegion(server, region));
+        if (region != null) throw new IllegalArgumentException("Use the registered vessel without a Region or fuel coordinates.");
+        return registeredDock(server, config).sourceFor(route);
+    }
+
+    private static List<Integer> stores(JourneyConfig config, AreaBounds bounds, BlockPos fuel, boolean free) {
+        if (config.vessel() == null) return fuel == null ? List.of() : List.of(VesselSupplies.cell(bounds, fuel));
+        if (free) return List.of();
+        return config.vessel().stores().stream().map(offset -> VesselSupplies.offsetCell(bounds, offset)).toList();
+    }
+
+    private static VesselInspection.Result inspect(MinecraftServer server, JourneyConfig config, JourneyConfig.Route route, AreaBounds bounds,
                                                     PassengerManifest passengers) {
         String hold = RuntimeHolds.reason(server);
         if (hold != null) throw new IllegalStateException("Resolve the Chronicle hold before inspecting: " + hold);
-        return VesselInspection.inspect(server, config, AuthoringRuntime.get(server).service().state().sites(), route, region,
+        return VesselInspection.inspect(server, config, AuthoringRuntime.get(server).service().state().sites(), route, bounds,
                 passengers == null ? Set.of() : passengers.travelerIds());
     }
 
@@ -210,23 +250,22 @@ public final class Journey implements ModInitializer {
         }
     }
 
-    private static void verifyDraft(MinecraftServer server, TransferJournal.Prepared draft) {
+    private static void verifyDraft(MinecraftServer server, TransferJournal.Prepared draft) throws IOException {
         if (draft.stage() != TransferJournal.Stage.PREPARED) throw new IllegalStateException("Only a prepared draft can be verified.");
         var setup = requireSetup(server);
         if (!setup.configHash().equals(draft.configHash())) throw new IllegalStateException("Journey configuration changed since preparation.");
         var route = knownRoute(server, setup.config(), draft.route());
         var passengers = draft.passengers();
-        String region = draft.source().bounds().regionId();
+        var bounds = sourceBounds(server, setup.config(), route, draft.leg() == null ? draft.source().bounds().regionId() : null);
         if (passengers != null) {
-            var hull = vesselRegion(server, region);
-            if (!passengers.equals(CrewBoarding.manifest(server, hull, CrewBoarding.review(server, hull)))) {
+            if (!passengers.equals(CrewBoarding.manifest(server, bounds, CrewBoarding.review(server, bounds)))) {
                 throw new IllegalStateException("The crew split or deck positions changed. Discard this draft and review a new passage.");
             }
         }
-        var live = inspect(server, setup.config(), draft.route(), region, passengers);
+        var live = inspect(server, setup.config(), route, bounds, passengers);
         VesselReadiness.requireReady(live.source(), setup.config().requiredComponents());
         if (!draft.source().equals(live.source())) throw new IllegalStateException("Source vessel or cargo changed since preparation.");
-        draft.verify(VesselSupplies.debitArrival(server, live, route.costs(), draft.fuelCell()));
+        draft.verify(VesselSupplies.quote(server, live, route.costs(), draft.stores()).evidence());
     }
 
     private static JourneyConfig.Route knownRoute(MinecraftServer server, JourneyConfig config, String id) {
