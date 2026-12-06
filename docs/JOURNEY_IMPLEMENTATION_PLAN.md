@@ -28,9 +28,9 @@ On 4 December 2026 the organizer deferred Immersive Aircraft. Smaller craft, the
 
 ## Configuration and runtime authority
 
-J-01 uses mod ID `chronicle_journey` and scenario ID `chronicle_journey:scenario`. The existing scenario selection marker establishes campaign identity. `world/chronicle/journey.json` is the organizer's startup configuration. Schema 1 contains `destinations` and `routes`. Each destination pins a stable ID, display name, server dimension key, and Core landing Point ID and revision. Each directed route pins its own ID, endpoints and exact item counts. Schema 2 adds required vessel components. Edit the file with the server stopped. [Journey setup](SETUP.md)
+J-01 uses mod ID `chronicle_journey` and scenario ID `chronicle_journey:scenario`. The existing scenario selection marker establishes campaign identity. `world/chronicle/journey.json` is the organizer's startup configuration. Schema 1 contains `destinations` and `routes`. Each destination pins a stable ID, display name, server dimension key, and Core landing Point ID and revision. Each directed route pins its own ID, endpoints and exact item counts. Schema 2 adds required vessel components. Schema 3 adds optional route discovery conditions. Edit the file with the server stopped. [Journey setup](SETUP.md)
 
-Later slices add versioned fields for vessel registration, discovery conditions and authorization. Keep one live world-owned state for canonical vessel location, committed travel, discoveries and pending operation evidence. Portable exports can contain authored content and stable IDs. Live cargo, receipt identities and private knowledge stay with the save. Keep existing scenario readers and add explicit migrations as persisted schemas evolve. Treat a stopped backup of all managed dimensions and the campaign save as one restore unit.
+Later slices add versioned fields for vessel registration and authorization. Journey's world-owned transfer journal tracks canonical vessel location and pending operation evidence. Core's durable Event record is the authority for book discoveries. Portable exports can contain authored content and stable IDs. Live cargo, receipt identities and private knowledge stay with the save. Keep existing scenario readers and add explicit migrations as persisted schemas evolve. Treat a stopped backup of all managed dimensions and the campaign save as one restore unit.
 
 ## Transfer contract to prove in J-02
 
@@ -42,7 +42,7 @@ J-02c implements the first native world-write coordinator for an opt-in empty de
 
 The pilot also supports a paid route quoted against one explicitly chosen onboard chest or barrel. The debit affects the destination snapshot. The source remains untouched until the destination is saved and verified. The journal pins the source container cell and the quoted result so recovery can use that result without charging twice. This established exact payment as the first part of J-03.
 
-The first J-03 readiness slice checks exact block IDs at offsets from the vessel Region's minimum corner. Both preparation and confirmation check the current source snapshot. Missing component blocks block departure, and physical repairs restore readiness. The rule applies to every route with that expedition configuration. Structural thresholds and discovery rules remain separate work. [Readiness configuration](SETUP.md#physical-readiness)
+The first J-03 readiness slice checks exact block IDs at offsets from the vessel Region's minimum corner. Both preparation and confirmation check the current source snapshot. Missing component blocks block departure, and physical repairs restore readiness. The rule applies to every route with that expedition configuration. Structural thresholds remain separate work. [Readiness configuration](SETUP.md#physical-readiness)
 
 A two-client trial on Core `0.4.0` and Multiworld verified that a missing engine block blocks preparation. Removing it after preparation also blocked confirmation with the journal and fuel intact. Replacing it allowed a paid departure. After a server stop at `ARRIVING`, the recovered passage and return trip preserved the engine pattern, crew split, and active session.
 
@@ -62,6 +62,12 @@ The organizer chose to allow the ship to leave crew ashore. The initial confirma
 The dedicated passenger pilot records the split and each traveler's relative deck position in the transfer journal. An operator aboard confirms the reviewed draft in-game. The console can also confirm it. Journey saves the travelers at the source before committing. After the destination is saved, the `ARRIVING` checkpoint lets confirmed travelers reconnect and supports replay from either their saved source or saved destination position. Journey verifies saved arrivals before entering `RETIRING`. Crew ashore keep their positions and membership, and the current play session continues across dimensions. [Pilot commands and recovery](SETUP.md#passenger-transfer-pilot)
 
 A disposable Multiworld run with two matching Fabric clients verified that a changed split invalidates a prepared departure, a confirmed traveler can reconnect to the source after an abrupt stop at `ARRIVING`, and a conflict stops retirement before any source blocks are cleared. The recovered passage and paid return kept the same active session and memberships. The ashore player kept their position throughout.
+
+## Route discovery
+
+The first discovery source is a managed Core book. Each gated edge pins both the Event ID and the book ID. A once-per-campaign Event must have completed through its configured Book found or Book opened source. Journey consults that evidence for the shared crew chart, route suggestions, preparation and confirmation. Core persists the Event across sessions and restarts. An explicit Event reset removes that evidence. The player-facing navigation table and destination intelligence remain later work. [Route discovery setup](SETUP.md#route-discovery)
+
+A two-client Multiworld fixture confirmed that opening the configured managed book revealed the route to a non-operator crew member. The preset flag left it locked. The crew could still view and use the route after a restart and at the start of the next session. An unrelated gated route stayed hidden.
 
 ## Verification commands
 

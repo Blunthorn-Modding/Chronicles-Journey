@@ -1,6 +1,7 @@
 package io.github.chronicle.journey;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -77,6 +78,20 @@ final class JourneyConfigTest {
                 "\"blocks\":[{\"x\":0,\"y\":1,\"z\":2,\"block\":\"minecraft:iron_block\"}]", "\"blocks\":[]"))));
         assertThrows(IllegalArgumentException.class, () -> decode(withComponents(COMPONENT.replace("}]}",
                 "},{\"x\":0,\"y\":1,\"z\":2,\"block\":\"minecraft:stone\"}]}"))));
+    }
+
+    @Test
+    void schemaThreeBindsSelectedRoutesToAnExactEventAndBook() {
+        String basic = withComponents(COMPONENT).replace("\"schema\":2", "\"schema\":3");
+        String known = basic.replace("\"id\":\"outbound\"", """
+                "id":"outbound","discovery":{"event":"journey:chart_found","book":"journey:chart"}
+                """.strip());
+        var routes = decode(known).routes();
+        assertEquals(new JourneyConfig.Discovery("journey:chart_found", "journey:chart"), routes.getFirst().discovery());
+        assertNull(routes.getLast().discovery());
+        assertThrows(IllegalArgumentException.class, () -> decode(known.replace("\"schema\":3", "\"schema\":2")));
+        assertThrows(IllegalArgumentException.class, () -> decode(known.replace("\"journey:chart\"", "\"*\"")));
+        assertThrows(IllegalArgumentException.class, () -> decode(known.replace(",\"book\":\"journey:chart\"", "")));
     }
 
     @Test

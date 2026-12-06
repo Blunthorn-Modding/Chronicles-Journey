@@ -6,10 +6,13 @@ import com.mojang.brigadier.exceptions.CommandSyntaxException;
 import io.github.chronicle.core.authoring.AuthoringSite;
 import io.github.chronicle.core.menu.CoreMenuModel.Fact;
 import io.github.chronicle.core.persistence.AtomicDataFile;
+import io.github.chronicle.core.play.EventExecution;
 import io.github.chronicle.core.server.AuthoringRuntime;
 import io.github.chronicle.core.server.CampaignRuntimeLifecycle;
+import io.github.chronicle.core.server.Departures;
 import io.github.chronicle.core.server.GameSetupTools;
 import io.github.chronicle.core.server.PackagedScenarios;
+import io.github.chronicle.core.server.PlayRuntime;
 import io.github.chronicle.core.server.RuntimeHolds;
 import java.io.IOException;
 import java.util.ArrayList;
@@ -57,7 +60,7 @@ public final class Journey implements ModInitializer {
             ADMISSION_HOLDS.remove(server);
         });
         CommandRegistrationCallback.EVENT.register((dispatcher, registryAccess, environment) -> {
-            var transfer = literal("transfer")
+            var transfer = literal("transfer").requires(Journey::operator)
                     .then(literal("prepare").then(captureArguments(Capture.TRANSFER)))
                     .then(literal("status").executes(context -> transferStatus(context.getSource())))
                     .then(literal("verify").then(argument("id", UuidArgumentType.uuid()).executes(context ->
@@ -71,11 +74,11 @@ public final class Journey implements ModInitializer {
                     .then(literal("discard").then(argument("id", UuidArgumentType.uuid()).executes(context ->
                             discard(context.getSource(), UuidArgumentType.getUuid(context, "id")))));
             dispatcher.register(literal("chronicle").then(literal("journey")
-                    .requires(source -> source.hasPermissionLevel(2))
-                    .then(literal("boarding").then(argument("region", StringArgumentType.string()).executes(context ->
+                    .then(literal("routes").executes(context -> showRoutes(context.getSource())))
+                    .then(literal("boarding").requires(Journey::operator).then(argument("region", StringArgumentType.string()).executes(context ->
                             boarding(context.getSource(), StringArgumentType.getString(context, "region")))))
-                    .then(literal("inspect").then(captureArguments(Capture.INSPECT)))
-                    .then(literal("passage").then(literal("prepare").then(captureArguments(Capture.PASSAGE)))
+                    .then(literal("inspect").requires(Journey::operator).then(captureArguments(Capture.INSPECT)))
+                    .then(literal("passage").requires(Journey::operator).then(literal("prepare").then(captureArguments(Capture.PASSAGE)))
                             .then(literal("confirm").then(argument("id", UuidArgumentType.uuid()).executes(context ->
                                     confirmPassage(context.getSource(), UuidArgumentType.getUuid(context, "id"))))))
                     .then(transfer)));
@@ -83,6 +86,30 @@ public final class Journey implements ModInitializer {
         GameSetupTools.register(new GameSetupTools.Tool("chronicle_journey:expedition", "Journey expedition",
                 "Review configured routes, landing Points and loaded destination worlds.", List.of(),
                 Journey::status, (source, verb) -> { throw new IllegalArgumentException("Unknown Journey action."); }));
+    }
+
+    private static int showRoutes(ServerCommandSource source) {
+        var server = source.getServer();
+        try {
+            var player = source.getPlayer();
+            if (!operator(source) && (player == null
+                    || !PlayRuntime.service(server).state().participants().contains(player.getUuid())
+                    || Departures.departed(server, player.getUuid()))) {
+                throw new IllegalStateException("The Journey chart is available to enrolled crew.");
+            }
+            var config = requireSetup(server).config();
+            var routes = RouteDiscovery.knownRoutes(config, executions(server));
+            if (routes.isEmpty()) return feedback(source, "The crew has no known Journey routes.");
+            var destinations = config.destinations();
+            feedback(source, "Known Journey routes");
+            for (var route : routes) {
+                feedback(source, destinations.get(route.from()).label() + " → " + destinations.get(route.to()).label()
+                        + " (" + route.id() + ")");
+            }
+            return 1;
+        } catch (IllegalStateException failure) {
+            return failure(source, failure);
+        }
     }
 
     private static int boarding(ServerCommandSource source, String regionId) {
@@ -106,8 +133,10 @@ public final class Journey implements ModInitializer {
                 context.getSource(), StringArgumentType.getString(context, "route"),
                 StringArgumentType.getString(context, "region"), action, BlockPosArgumentType.getBlockPos(context, "fuel"))));
         return argument("route", StringArgumentType.string()).suggests((context, builder) -> {
-            Setup setup = SETUPS.get(context.getSource().getServer());
-            var routes = setup == null || setup.config() == null ? List.<JourneyConfig.Route>of() : setup.config().routes();
+            var server = context.getSource().getServer();
+            Setup setup = SETUPS.get(server);
+            var routes = setup == null || setup.config() == null ? List.<JourneyConfig.Route>of()
+                    : RouteDiscovery.knownRoutes(setup.config(), executions(server));
             return CommandSource.suggestMatching(routes.stream().map(JourneyConfig.Route::id)
                     .map(StringArgumentType::escapeIfRequired), builder);
         }).then(region);
@@ -117,6 +146,7 @@ public final class Journey implements ModInitializer {
         MinecraftServer server = source.getServer();
         try {
             Setup setup = requireSetup(server);
+            var selectedRoute = knownRoute(server, setup.config(), route);
             TransferJournal journal = action == Capture.INSPECT ? null : requireJournal(server);
             if (journal != null) journal.requireEmpty();
             List<CrewBoarding.Entry> roster = List.of();
@@ -140,7 +170,7 @@ public final class Journey implements ModInitializer {
             }
             VesselReadiness.requireReady(evidence.source(), components);
             int fuelCell = fuel == null ? -1 : VesselSupplies.cell(evidence.source().bounds(), fuel);
-            var costs = route(setup, route).costs();
+            var costs = selectedRoute.costs();
             var proposed = VesselSupplies.debitArrival(server, evidence, costs, fuelCell);
             var draft = journal.prepare(route, setup.configHash(), proposed, fuelCell, passengers);
             String quote = costs.isEmpty() ? "Free route." : "Arrival cost: " + costs.entrySet().stream()
@@ -184,6 +214,7 @@ public final class Journey implements ModInitializer {
         if (draft.stage() != TransferJournal.Stage.PREPARED) throw new IllegalStateException("Only a prepared draft can be verified.");
         var setup = requireSetup(server);
         if (!setup.configHash().equals(draft.configHash())) throw new IllegalStateException("Journey configuration changed since preparation.");
+        var route = knownRoute(server, setup.config(), draft.route());
         var passengers = draft.passengers();
         String region = draft.source().bounds().regionId();
         if (passengers != null) {
@@ -195,12 +226,21 @@ public final class Journey implements ModInitializer {
         var live = inspect(server, setup.config(), draft.route(), region, passengers);
         VesselReadiness.requireReady(live.source(), setup.config().requiredComponents());
         if (!draft.source().equals(live.source())) throw new IllegalStateException("Source vessel or cargo changed since preparation.");
-        draft.verify(VesselSupplies.debitArrival(server, live, route(setup, draft.route()).costs(), draft.fuelCell()));
+        draft.verify(VesselSupplies.debitArrival(server, live, route.costs(), draft.fuelCell()));
     }
 
-    private static JourneyConfig.Route route(Setup setup, String id) {
-        return setup.config().routes().stream().filter(entry -> entry.id().equals(id)).findFirst()
-                .orElseThrow(() -> new IllegalArgumentException("Unknown Journey route: " + id));
+    private static JourneyConfig.Route knownRoute(MinecraftServer server, JourneyConfig config, String id) {
+        return config.routes().stream().filter(route -> route.id().equals(id) && RouteDiscovery.known(route, executions(server)))
+                .findFirst().orElseThrow(() -> new IllegalArgumentException("No known Journey route matches that ID."));
+    }
+
+    private static Map<String, EventExecution> executions(MinecraftServer server) {
+        var state = PlayRuntime.available(server);
+        return state == null ? Map.of() : state.executions();
+    }
+
+    private static boolean operator(ServerCommandSource source) {
+        return source.hasPermissionLevel(2);
     }
 
     private static boolean consoleOperator(ServerCommandSource source) {

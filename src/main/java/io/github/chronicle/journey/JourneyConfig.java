@@ -29,11 +29,13 @@ record JourneyConfig(Map<String, Destination> destinations, List<Route> routes, 
     }
 
     record Destination(String id, String label, String dimension, String landingPoint, long pointRevision) {}
-    record Route(String id, String from, String to, Map<String, Integer> costs) {
+    record Route(String id, String from, String to, Map<String, Integer> costs, Discovery discovery) {
         Route {
             costs = Collections.unmodifiableMap(new LinkedHashMap<>(costs));
         }
     }
+
+    record Discovery(String event, String book) {}
 
     record Component(String label, List<RequiredBlock> blocks) {
         Component { blocks = List.copyOf(blocks); }
@@ -52,7 +54,7 @@ record JourneyConfig(Map<String, Destination> destinations, List<Route> routes, 
             throw new IllegalArgumentException("Journey configuration must be UTF-8.", badEncoding);
         }
         JsonObject json = BookConfig.strictObject(text);
-        long schema = integer(json.get("schema"), "schema", 1, 2);
+        long schema = integer(json.get("schema"), "schema", 1, 3);
         JsonObject root = schema == 1
                 ? object(json, "configuration", "schema", "destinations", "routes")
                 : object(json, "configuration", "schema", "destinations", "routes", "requiredComponents");
@@ -70,7 +72,9 @@ record JourneyConfig(Map<String, Destination> destinations, List<Route> routes, 
 
         List<Route> routes = new ArrayList<>();
         for (JsonElement entry : array(root, "routes", 128)) {
-            JsonObject row = object(entry, "route", "id", "from", "to", "costs");
+            boolean gated = schema == 3 && entry.isJsonObject() && entry.getAsJsonObject().has("discovery");
+            JsonObject row = gated ? object(entry, "route", "id", "from", "to", "costs", "discovery")
+                    : object(entry, "route", "id", "from", "to", "costs");
             String id = siteId(row, "id");
             String from = siteId(row, "from");
             String to = siteId(row, "to");
@@ -89,9 +93,14 @@ record JourneyConfig(Map<String, Destination> destinations, List<Route> routes, 
                     throw new IllegalArgumentException("Duplicate cost item for route " + id + ": " + itemId);
                 }
             }
-            routes.add(new Route(id, from, to, costs));
+            routes.add(new Route(id, from, to, costs, gated ? discovery(row.get("discovery")) : null));
         }
         return new JourneyConfig(destinations, routes, schema == 1 ? List.of() : components(root));
+    }
+
+    private static Discovery discovery(JsonElement entry) {
+        JsonObject row = object(entry, "route discovery", "event", "book");
+        return new Discovery(namespacedId(row, "event"), namespacedId(row, "book"));
     }
 
     private static List<Component> components(JsonObject root) {

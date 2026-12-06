@@ -8,14 +8,16 @@ Create landing Points using Core's Locations editor. Get each Point's ID, dimens
 
 ```json
 {
-  "schema": 2,
+  "schema": 3,
   "destinations": [
     {"id":"sky_dock","label":"Sky Dock","dimension":"minecraft:overworld","landingPoint":"dock_landing","pointRevision":1},
     {"id":"verdant_isles","label":"Verdant Isles","dimension":"journey:verdant_isles","landingPoint":"isles_landing","pointRevision":2}
   ],
   "routes": [
-    {"id":"to_isles","from":"sky_dock","to":"verdant_isles","costs":[{"item":"minecraft:coal","count":16}]},
-    {"id":"to_dock","from":"verdant_isles","to":"sky_dock","costs":[{"item":"minecraft:coal","count":12}]}
+    {"id":"to_isles","from":"sky_dock","to":"verdant_isles","costs":[{"item":"minecraft:coal","count":16}],
+      "discovery":{"event":"journey:isles_chart_found","book":"journey:isles_chart"}},
+    {"id":"to_dock","from":"verdant_isles","to":"sky_dock","costs":[{"item":"minecraft:coal","count":12}],
+      "discovery":{"event":"journey:isles_chart_found","book":"journey:isles_chart"}}
   ],
   "requiredComponents": [
     {"label":"Engine","blocks":[
@@ -30,13 +32,23 @@ Open **Game setup → Journey expedition** as an operator after startup. It repo
 
 Use `/chronicle journey inspect <route> <region>` as an operator to check a candidate vessel. The region must belong to the route's source world. Quote IDs containing a colon. Journey translates the Region by the difference between the two landing Points, rounded down to their block positions. The check covers up to 4,096 cells, requires both footprints already loaded and clear of entities, and refuses blocks in the landing footprint. It reconstructs supported block entity data in memory at the new coordinates, including chests and lecterns. The vessel and cargo stay where they are. [Implementation plan](JOURNEY_IMPLEMENTATION_PLAN.md)
 
+## Route discovery
+
+Schema 3 lets routes bind to a Core Event and a managed book. In Books & Lore, prepare the clue book. In Events, create an enabled, once-per-campaign system Event with **Book found** or **Book opened** as its source and select that exact book. Enter the Event and book IDs in the route's `discovery` object. Arm the Event before the crew can encounter the clue. Use the same discovery on both directed edges if both would reveal a secret destination.
+
+Enrolled crew can run `/chronicle journey routes` to see their shared chart. A completed gameplay Event makes the route visible and available for departure. A manual Event run, a flag edit, a plain book or an editor preview leaves the route locked. Use editor preview for authoring checks. Manually running the Event consumes its once-per-campaign run.
+
+Discovery carries across normal session changes and server restarts. An explicit Core reset of the Event removes its active completion and locks the route again. A committed transfer can still finish using its saved evidence.
+
+Routes without `discovery` are known at the start. Schema 1 and 2 saves retain those starting routes. When upgrading a schema 1 save to schema 3 for discovery, include `"requiredComponents":[]` if you have no readiness rules.
+
 ## Physical readiness
 
-Schema 2 supports up to 16 required components with up to 64 blocks each. Every offset is measured in blocks from the vessel Region's minimum corner. The Region you use after arrival must match the translated footprint so the same offsets work on the return trip. Choose exact block IDs supported by the transfer pilot, such as `minecraft:iron_block` or `minecraft:oak_planks`.
+Schema 2 and later support up to 16 required components with up to 64 blocks each. Every offset is measured in blocks from the vessel Region's minimum corner. The Region you use after arrival must match the translated footprint so the same offsets work on the return trip. Choose exact block IDs supported by the transfer pilot, such as `minecraft:iron_block` or `minecraft:oak_planks`.
 
 Inspection reports a missing or incorrect block for each damaged component. Preparing or confirming a departure checks the current pattern, including if someone breaks a block after preparation. Players can repair a component by replacing the required blocks. Changes elsewhere in the vessel still require the draft's block and cargo evidence to match at confirmation.
 
-An empty `requiredComponents` list leaves readiness unconfigured. Existing schema 1 saves retain that behavior automatically. To configure components in an existing save, stop the server, update `schema` to `2`, and add `requiredComponents`. Prepare a fresh draft after changing the configuration. Recovery of a committed passage uses the snapshots that were already approved.
+An empty `requiredComponents` list leaves readiness unconfigured. Existing schema 1 saves retain that behavior automatically. To configure components in an existing save, stop the server, update `schema` to `3`, and add `requiredComponents`. Prepare a fresh draft after changing the configuration. Recovery of a committed passage uses the snapshots that were already approved.
 
 ## Transfer drafts
 
