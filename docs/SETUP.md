@@ -13,7 +13,9 @@ Create each landing Point in Chronicle's Locations editor and mark the vessel in
 3. In **Vessel**, choose its initial dock and Core Region. Enter the offsets of the onboard chests and barrels that hold supplies. Use **Readiness** to define any component blocks the ship needs to move.
 4. In **Rules**, choose whether crew may stay ashore and whether any traveler can confirm departure or a traveling operator must confirm. Save the expedition to apply the settings.
 
-**Coal fuel** defaults to a rate per route distance unit. **Bread rations** default to **Distance × crew**. At a rate of 1 bread and a distance of 5, the ship needs 5 bread for one traveler, 10 for two, and 15 for three. Select **Items** or **Stacks** for either supply. A stack uses the configured item's own maximum stack size. Plain items from multiple stacks can add up to the exact cost. Map coordinates position the markers. Enter each passage's distance independently.
+**Coal fuel** defaults to a rate per route distance unit. **Food rations** default to **Distance × crew**. Each ration is worth 6 saturation points, the value of one bread. At a rate of 1 ration and a distance of 5, one traveler needs 30 saturation points and two need 60. The stores can cover that with any mix of plain consumables in Fabric's `#c:foods` tag that supply positive saturation. The table shows both the saturation total and the whole items that will be spent. For example, cooked beef is worth 12.8 points each, so three pieces cover a 30-point trip.
+
+For exact item costs, **Stacks** uses that item's own stack size. For the food pool, a stack is 64 rations. Map coordinates position the markers. Enter each passage's distance independently.
 
 ## Use the navigation table
 
@@ -23,11 +25,11 @@ The table uses the [same dedicated-server passenger transfer pilot](#passenger-t
 
 ## Configuration file reference
 
-The editor saves `world/chronicle/journey.json` in schema 6. Schemas 1 through 5 still load. Earlier charts get default marker positions and a route distance of 1 wherever those fields were absent. Schema 5 bread priced per traveler now uses distance × crew, with its quantity interpreted as a rate. Other pricing rules carry forward. To edit the file directly, stop the server. Replace the illustrative dimension keys, Point IDs and revisions with those of your map.
+The editor saves `world/chronicle/journey.json` in schema 7. Schemas 1 through 6 still load. Earlier charts get default marker positions and a route distance of 1 wherever those fields were absent. Schema 5 per-traveler bread and schema 5–6 distance × crew bread become pooled food rations. The old bread quantity becomes the same number of rations. Other pricing rules carry forward. To edit the file directly, stop the server. Replace the illustrative dimension keys, Point IDs and revisions with those of your map.
 
 ```json
 {
-  "schema": 6,
+  "schema": 7,
   "destinations": [
     {"id":"sky_dock","label":"Sky Dock","dimension":"minecraft:overworld","landingPoint":"dock_landing","pointRevision":1,"x":200,"y":650},
     {"id":"verdant_isles","label":"Verdant Isles","dimension":"journey:verdant_isles","landingPoint":"isles_landing","pointRevision":2,"x":750,"y":250}
@@ -35,11 +37,11 @@ The editor saves `world/chronicle/journey.json` in schema 6. Schemas 1 through 5
   "routes": [
     {"id":"to_isles","from":"sky_dock","to":"verdant_isles","distance":3,"costs":[
       {"item":"minecraft:coal","count":4,"unit":"items","basis":"distance"},
-      {"item":"minecraft:bread","count":2,"unit":"items","basis":"distance_traveler"}],
+      {"item":"#c:foods","count":2,"unit":"items","basis":"distance_traveler"}],
       "discovery":{"event":"journey:isles_chart_found","book":"journey:isles_chart"}},
     {"id":"to_dock","from":"verdant_isles","to":"sky_dock","distance":3,"costs":[
       {"item":"minecraft:coal","count":4,"unit":"items","basis":"distance"},
-      {"item":"minecraft:bread","count":2,"unit":"items","basis":"distance_traveler"}],
+      {"item":"#c:foods","count":2,"unit":"items","basis":"distance_traveler"}],
       "discovery":{"event":"journey:isles_chart_found","book":"journey:isles_chart"}}
   ],
   "requiredComponents": [
@@ -55,7 +57,7 @@ The editor saves `world/chronicle/journey.json` in schema 6. Schemas 1 through 5
 }
 ```
 
-**Game setup → Journey expedition** reports configured routes, unknown cost items, world availability and landing Point validity. After moving a Point, reselect it in the editor to use its new revision. Fix configuration parse errors using the server log. Schema 6 supports map coordinates from 0 to 1000, distances from 1 to 1000, and a cost `basis` of `fixed`, `distance`, `traveler` or `distance_traveler`. Empty destination and route lists with `"vessel": null` allow initial setup before a vessel is registered.
+**Game setup → Journey expedition** reports configured routes, unknown cost items, world availability and landing Point validity. After moving a Point, reselect it in the editor to use its new revision. Fix configuration parse errors using the server log. Schema 7 supports map coordinates from 0 to 1000, distances from 1 to 1000, and a cost `basis` of `fixed`, `distance`, `traveler` or `distance_traveler`. Use `"item": "#c:foods"` for pooled rations. Empty destination and route lists with `"vessel": null` allow initial setup before a vessel is registered.
 
 Use `/chronicle journey inspect <route>` as an operator to check a registered vessel. If there is no registered vessel, append `<region>` in the route's source world. Quote IDs containing a colon. Journey translates the Region by the difference between the two landing Points, rounded down to their block positions. The check covers up to 4,096 cells, requires both footprints already loaded and clear of entities, and refuses blocks in the landing footprint. It reconstructs supported block entity data in memory at the new coordinates, including chests and lecterns. The vessel and cargo stay where they are. [Implementation plan](JOURNEY_IMPLEMENTATION_PLAN.md)
 
@@ -63,7 +65,7 @@ Use `/chronicle journey inspect <route>` as an operator to check a registered ve
 
 Schema 4 and later can register the vessel at a configured destination in its initial Core Region. On a save with completed older transfers, use a Region matching the last recorded footprint and select the destination where the ship is actually docked. Journey records the departure and arrival destination IDs with each move. Once moved, the journal supplies the current bounds, so you can prepare a return trip without creating another Region. Use a route whose origin is the ship's current destination.
 
-The `stores` list names up to 16 single chests or barrels by their block offsets from the Region's minimum corner. Paid passages count plain stacks of the required item types in these stores only. The quote shows what is aboard and what will remain. Journey debits stores in the order listed and slots in order within each store. Named, customized and unrelated items stay aboard.
+The `stores` list names up to 16 single chests or barrels by their block offsets from the Region's minimum corner. Paid passages count plain stacks in these stores only. Journey reserves exact item costs first, then draws pooled food from the remaining inventory. Each cost uses the listed store order and slot order. The quote shows what is aboard, what will remain, and the whole food items spent. A final food item can supply more saturation than needed. Named, customized and unrelated items stay aboard.
 
 For a registered ship use `/chronicle journey boarding`, `/chronicle journey passage prepare <route>`, or `/chronicle journey transfer prepare <route>` from the appropriate pilot. These commands use the registered footprint and stores. The chart also shows the current dock.
 

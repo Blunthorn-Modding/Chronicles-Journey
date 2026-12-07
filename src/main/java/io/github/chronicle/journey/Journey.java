@@ -195,11 +195,14 @@ public final class Journey implements ModInitializer {
             var supplies = VesselSupplies.quote(server, evidence, costs, stores);
             var draft = prepare(journal, setup, selectedRoute, supplies, stores, passengers);
             String quote = costs.isEmpty() ? "Free route." : "Arrival cost: " + costs.entrySet().stream()
-                    .map(item -> item.getValue() + " " + item.getKey()).collect(Collectors.joining(", ")) + ".";
+                    .map(item -> VesselSupplies.costLabel(item.getKey(), item.getValue())).collect(Collectors.joining(", ")) + ".";
             feedback(source, "Prepared Journey " + (passengers == null ? "transfer " : "passage ") + draft.id() + ". " + quote
                     + (passengers == null ? " The vessel stays in place." : ""));
             for (var total : supplies.totals()) {
-                feedback(source, total.item() + " • " + total.aboard() + " aboard, " + total.remaining() + " after arrival.");
+                String label = VesselSupplies.isFoodPool(total.item()) ? "Food saturation points" : total.item();
+                feedback(source, label + " • " + VesselSupplies.formatAmount(total.item(), total.aboard()) + " aboard, "
+                        + VesselSupplies.formatAmount(total.item(), total.remaining()) + " after arrival.");
+                for (var debit : total.food()) feedback(source, "Spend " + debit.count() + " " + debit.item() + ".");
             }
             if (passengers == null) return 1;
             for (String line : CrewBoarding.summary(roster)) feedback(source, line);
@@ -506,6 +509,7 @@ public final class Journey implements ModInitializer {
         facts.add(new Fact("Boarding policy", config.allowAshore() ? "Crew may stay ashore" : "Everyone must board"));
         facts.add(new Fact("Prepared transfer", "/chronicle journey transfer status"));
         List<String> invalidItems = config.routes().stream().flatMap(route -> route.supplies().stream().map(JourneyConfig.Cost::item)).distinct()
+                .filter(id -> !VesselSupplies.isFoodPool(id))
                 .filter(id -> id.equals("minecraft:air") || !Registries.ITEM.containsId(Identifier.of(id))).toList();
         if (!invalidItems.isEmpty()) {
             String sample = invalidItems.stream().limit(8).collect(Collectors.joining(", "));

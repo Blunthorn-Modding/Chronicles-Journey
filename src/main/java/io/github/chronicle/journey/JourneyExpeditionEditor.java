@@ -82,8 +82,7 @@ final class JourneyExpeditionEditor {
         }
         for (var route : config.routes()) {
             for (var supply : route.supplies()) {
-                int stack = VesselSupplies.plainItem(supply.item()).getMaxCount();
-                VesselSupplies.amount(supply, stack, route.distance(), PassengerManifest.MAX_CREW);
+                VesselSupplies.pricedAmount(supply, route.distance(), PassengerManifest.MAX_CREW);
             }
         }
         VesselReadiness.validateConfiguration(config.requiredComponents());

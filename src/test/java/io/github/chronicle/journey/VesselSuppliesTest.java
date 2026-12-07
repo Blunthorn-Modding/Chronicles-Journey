@@ -43,4 +43,25 @@ final class VesselSuppliesTest {
         assertThrows(IllegalArgumentException.class, () -> VesselSupplies.amount(
                 new JourneyConfig.Cost("minecraft:coal", 65_536, true, DISTANCE), 64, 1000, 1));
     }
+
+    @Test
+    void foodRationsPriceDistanceAndCrewInSaturationPoints() {
+        var rations = new JourneyConfig.Cost(JourneyConfig.FOOD_POOL, 1, false, DISTANCE_TRAVELER);
+        assertEquals(300, VesselSupplies.pricedAmount(rations, 5, 1));
+        assertEquals(600, VesselSupplies.pricedAmount(rations, 5, 2));
+        assertEquals(960, VesselSupplies.pricedAmount(rations, 8, 2));
+        assertEquals(3840, VesselSupplies.pricedAmount(new JourneyConfig.Cost(JourneyConfig.FOOD_POOL, 1, true, FIXED), 5, 2));
+    }
+
+    @Test
+    void saturationWeightsSpendWholeItems() {
+        assertEquals(60, VesselSupplies.saturationUnits(6.0f));
+        assertEquals(128, VesselSupplies.saturationUnits(12.8f));
+        assertEquals(0, VesselSupplies.saturationUnits(0.0f));
+        assertEquals(5, VesselSupplies.takeCount(300, 60, 16));
+        assertEquals(3, VesselSupplies.takeCount(300, 128, 16));
+        assertEquals(2, VesselSupplies.takeCount(300, 128, 2));
+        assertEquals(0, VesselSupplies.takeCount(-84, 128, 16));
+        assertEquals("12.8", VesselSupplies.formatAmount(JourneyConfig.FOOD_POOL, 128));
+    }
 }

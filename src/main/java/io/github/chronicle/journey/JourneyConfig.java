@@ -23,6 +23,8 @@ import java.util.Set;
 record JourneyConfig(Map<String, Destination> destinations, List<Route> routes, List<Component> requiredComponents,
                      Vessel vessel, boolean allowAshore, boolean crewCanDepart) {
     static final int MAX_BYTES = 128 * 1024;
+    /** Reserved route-cost selector for ordinary consumable food. */
+    static final String FOOD_POOL = "#c:foods";
     private static final int MAX_DESTINATIONS = 24;
     private static final int MAX_ROUTES = 128;
 
@@ -78,12 +80,12 @@ record JourneyConfig(Map<String, Destination> destinations, List<Route> routes, 
         try { text = StandardCharsets.UTF_8.newDecoder().decode(ByteBuffer.wrap(bytes)).toString(); }
         catch (CharacterCodingException badEncoding) { throw new IllegalArgumentException("Journey configuration must be UTF-8.", badEncoding); }
         JsonObject json = BookConfig.strictObject(text);
-        int schema = (int) integer(json.get("schema"), "schema", 1, 6);
+        int schema = (int) integer(json.get("schema"), "schema", 1, 7);
         boolean editor = schema >= 5;
         JsonObject root = switch (schema) {
             case 1 -> object(json, "configuration", "schema", "destinations", "routes");
             case 4 -> object(json, "configuration", "schema", "destinations", "routes", "requiredComponents", "vessel");
-            case 5, 6 -> object(json, "configuration", "schema", "destinations", "routes", "requiredComponents", "vessel", "allowAshore", "crewCanDepart");
+            case 5, 6, 7 -> object(json, "configuration", "schema", "destinations", "routes", "requiredComponents", "vessel", "allowAshore", "crewCanDepart");
             default -> object(json, "configuration", "schema", "destinations", "routes", "requiredComponents");
         };
 
@@ -125,7 +127,7 @@ record JourneyConfig(Map<String, Destination> destinations, List<Route> routes, 
 
     byte[] encode() {
         var root = new JsonObject();
-        root.addProperty("schema", 6);
+        root.addProperty("schema", 7);
         var destinationsJson = new JsonArray();
         for (Destination destination : destinations.values()) {
             var row = new JsonObject();
@@ -185,13 +187,16 @@ record JourneyConfig(Map<String, Destination> destinations, List<Route> routes, 
         var costs = new ArrayList<Cost>(); var items = new HashSet<String>();
         for (JsonElement cost : array(row, "costs", 16)) {
             JsonObject item = editor ? object(cost, "route cost", "item", "count", "unit", "basis") : object(cost, "route cost", "item", "count");
-            String itemId = namespacedId(item, "item");
-            if (!items.add(itemId)) throw new IllegalArgumentException("Duplicate cost item for route " + row.get("id").getAsString() + ": " + itemId);
+            String itemId = costItem(item, schema);
             int count = (int) integer(item.get("count"), "count", 1, 65_536);
             Basis pricing = editor ? basis(item, "basis") : Basis.FIXED;
             if (schema == 5 && pricing == Basis.TRAVELER && itemId.equals("minecraft:bread")) {
                 pricing = Basis.DISTANCE_TRAVELER;
             }
+            if (schema < 7 && pricing == Basis.DISTANCE_TRAVELER && itemId.equals("minecraft:bread")) {
+                itemId = FOOD_POOL;
+            }
+            if (!items.add(itemId)) throw new IllegalArgumentException("Duplicate cost item for route " + row.get("id").getAsString() + ": " + itemId);
             costs.add(new Cost(itemId, count, editor && unit(item, "unit").equals("stacks"), pricing));
         }
         return List.copyOf(costs);
@@ -253,6 +258,12 @@ record JourneyConfig(Map<String, Destination> destinations, List<Route> routes, 
     }
     private static String siteId(JsonObject row, String name) { String value = string(row, name, 129); if (!AuthoringSite.ID.matcher(value).matches()) throw new IllegalArgumentException(name + " must be a Chronicle ID."); return value; }
     private static String namespacedId(JsonObject row, String name) { String value = string(row, name, 128); if (!AuthoringSite.NAMESPACED_ID.matcher(value).matches()) throw new IllegalArgumentException(name + " must be a namespaced Minecraft ID."); return value; }
+    private static String costItem(JsonObject row, int schema) {
+        String value = string(row, "item", 128);
+        if (schema >= 7 && value.equals(FOOD_POOL)) return value;
+        if (!AuthoringSite.NAMESPACED_ID.matcher(value).matches()) throw new IllegalArgumentException("item must be a namespaced Minecraft ID.");
+        return value;
+    }
     private static String unit(JsonObject row, String name) { String value = string(row, name, 8); if (!value.equals("items") && !value.equals("stacks")) throw new IllegalArgumentException(name + " must be items or stacks."); return value; }
     private static Basis basis(JsonObject row, String name) {
         return switch (string(row, name, 17)) {

@@ -111,15 +111,15 @@ final class JourneyConfigTest {
     }
 
     @Test
-    void schemaSixPersistsEditorPlacementPricingAndDeparturePolicy() {
+    void schemaSevenPersistsFoodPoolPlacementPricingAndDeparturePolicy() {
         String config = """
-                {"schema":6,"destinations":[
+                {"schema":7,"destinations":[
                   {"id":"sky_dock","label":"Sky Dock","dimension":"minecraft:overworld","landingPoint":"dock","pointRevision":1,"x":100,"y":200},
                   {"id":"isles","label":"Verdant Isles","dimension":"journey:isles","landingPoint":"isles_dock","pointRevision":2,"x":900,"y":700}
                 ],"routes":[
                   {"id":"outbound","from":"sky_dock","to":"isles","distance":12,"costs":[
                     {"item":"minecraft:coal","count":2,"unit":"stacks","basis":"distance"},
-                    {"item":"minecraft:bread","count":3,"unit":"items","basis":"distance_traveler"}
+                    {"item":"#c:foods","count":3,"unit":"items","basis":"distance_traveler"}
                   ]}
                 ],"requiredComponents":[],"vessel":null,"allowAshore":false,"crewCanDepart":true}
                 """;
@@ -128,18 +128,29 @@ final class JourneyConfigTest {
         assertEquals(700, decoded.destinations().get("isles").y());
         assertEquals(12, decoded.routes().getFirst().distance());
         assertEquals(List.of(new JourneyConfig.Cost("minecraft:coal", 2, true, JourneyConfig.Basis.DISTANCE),
-                new JourneyConfig.Cost("minecraft:bread", 3, false, JourneyConfig.Basis.DISTANCE_TRAVELER)), decoded.routes().getFirst().supplies());
-        assertEquals(Map.of("minecraft:coal", 2, "minecraft:bread", 3), decoded.routes().getFirst().costs());
+                new JourneyConfig.Cost(JourneyConfig.FOOD_POOL, 3, false, JourneyConfig.Basis.DISTANCE_TRAVELER)), decoded.routes().getFirst().supplies());
+        assertEquals(Map.of("minecraft:coal", 2, JourneyConfig.FOOD_POOL, 3), decoded.routes().getFirst().costs());
         assertTrue(!decoded.allowAshore());
         assertTrue(decoded.crewCanDepart());
         assertNull(decoded.vessel());
         assertEquals(decoded, JourneyConfig.decode(decoded.encode()));
-        String old = config.replace("\"schema\":6", "\"schema\":5").replace("\"distance_traveler\"", "\"traveler\"");
+        String old = config.replace("\"schema\":7", "\"schema\":5").replace("\"#c:foods\"", "\"minecraft:bread\"").replace("\"distance_traveler\"", "\"traveler\"");
         assertEquals(decoded, decode(old));
         assertEquals(JourneyConfig.Basis.TRAVELER, decode(old.replace("minecraft:bread", "minecraft:apple"))
                 .routes().getFirst().supplies().get(1).basis());
-        assertEquals(JourneyConfig.Basis.TRAVELER, decode(config.replace("\"distance_traveler\"", "\"traveler\""))
+        assertEquals(JourneyConfig.Basis.TRAVELER, decode(config.replace("\"#c:foods\"", "\"minecraft:bread\"").replace("\"distance_traveler\"", "\"traveler\""))
                 .routes().getFirst().supplies().get(1).basis());
+        var schemaSixBread = decode(config.replace("\"schema\":7", "\"schema\":6").replace("\"#c:foods\"", "\"minecraft:bread\""));
+        assertEquals(JourneyConfig.FOOD_POOL, schemaSixBread.routes().getFirst().supplies().get(1).item());
+        var legacyFixedBread = decode(config.replace("\"schema\":7", "\"schema\":6").replace("\"#c:foods\"", "\"minecraft:bread\"")
+                .replace("\"distance_traveler\"", "\"fixed\""));
+        assertEquals("minecraft:bread", legacyFixedBread.routes().getFirst().supplies().get(1).item());
+        var legacyApple = decode(config.replace("\"schema\":7", "\"schema\":6").replace("\"#c:foods\"", "\"minecraft:apple\""));
+        assertEquals("minecraft:apple", legacyApple.routes().getFirst().supplies().get(1).item());
+        var explicitBread = decode(config.replace("\"#c:foods\"", "\"minecraft:bread\""));
+        assertEquals("minecraft:bread", explicitBread.routes().getFirst().supplies().get(1).item());
+        assertThrows(IllegalArgumentException.class, () -> decode(config.replace("#c:foods", "#forge:foods")));
+        assertThrows(IllegalArgumentException.class, () -> decode(config.replace("\"schema\":7", "\"schema\":6")));
     }
 
     @Test
@@ -166,7 +177,7 @@ final class JourneyConfigTest {
         assertEquals(125, legacy.destinations().get("isles").y());
         assertTrue(legacy.allowAshore());
         assertTrue(!legacy.crewCanDepart());
-        assertTrue(new String(legacy.encode(), StandardCharsets.UTF_8).contains("\"schema\":6"));
+        assertTrue(new String(legacy.encode(), StandardCharsets.UTF_8).contains("\"schema\":7"));
         assertEquals(1, legacy.routes().getFirst().distance());
         assertEquals(JourneyConfig.Basis.FIXED, legacy.routes().getFirst().supplies().getFirst().basis());
     }

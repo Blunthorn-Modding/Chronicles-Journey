@@ -73,9 +73,11 @@ A two-client Multiworld fixture confirmed that opening the configured managed bo
 
 ## Navigation table and organizer editor
 
-The in-game chart opens at a cartography table inside the registered vessel and receives a server-filtered projection. The compact layout gives the chart and passage details separate tabs. Review records fingerprints of the quote and manifest before confirmation. The organizer editor opens through Core Game setup and saves the authored graph, vessel and passage settings with a revision check. Coal defaults to a distance rate. The default bread cost multiplies its rate by route distance and then by the traveler count. [Journey setup](SETUP.md)
+The in-game chart opens at a cartography table inside the registered vessel and receives a server-filtered projection. The compact layout gives the chart and passage details separate tabs. Review records fingerprints of the quote and manifest before confirmation. The organizer editor opens through Core Game setup and saves the authored graph, vessel and passage settings with a revision check. Coal defaults to a distance rate. Food rations use distance and traveler count. Schema 7 lets tagged food pay that cost in proportion to its saturation and displays the quoted whole items. [Journey setup](SETUP.md)
 
 A two-client Multiworld run on Core `0.4.0` verified the editor at a compact GUI scale. Changes to a chart position, route distance, supply units, pricing and confirmation policy persisted. The ordinary crew chart hid an undiscovered destination. Boarding a second traveler doubled the bread quote and kept the distance-scaled coal and stack costs unchanged. The server rejected the stale confirmation, then accepted a new review from a non-operator. The cartography table moved with the vessel, supplies were charged once, and the crew member who stayed ashore kept their position.
+
+A subsequent food-pool run quoted a mix of apples and steak and excluded named cargo and a tagged non-food item. Doubling the traveler count doubled the saturation requirement. The final passage consumed the quoted whole items and preserved the named cargo and the ashore player's position.
 
 ## Verification commands
 

@@ -8,10 +8,12 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import net.fabricmc.fabric.api.tag.convention.v2.ConventionalItemTags;
 import net.minecraft.block.Blocks;
 import net.minecraft.block.ChestBlock;
 import net.minecraft.block.enums.ChestType;
 import net.minecraft.block.entity.BlockEntity;
+import net.minecraft.component.DataComponentTypes;
 import net.minecraft.inventory.Inventory;
 import net.minecraft.item.ItemStack;
 import net.minecraft.item.Items;
@@ -23,6 +25,11 @@ import net.minecraft.util.math.BlockPos;
 
 /** Counts and debits detached copies of supply stores in authored order. */
 final class VesselSupplies {
+    // Amounts in the food pool use tenths of a saturation point. A plain bread is one configured ration.
+    private static final int SATURATION_SCALE = 10;
+    private static final int RATION = 60;
+    private static final int RATIONS_PER_STACK = 64;
+
     private VesselSupplies() {}
 
     static Map<String, Integer> costs(JourneyConfig.Route route, PassengerManifest manifest) {
@@ -32,11 +39,23 @@ final class VesselSupplies {
                     || supply.basis() == JourneyConfig.Basis.DISTANCE_TRAVELER)) {
                 throw new IllegalStateException("Use passenger passage for a per-traveler supply cost.");
             }
-            var plain = plainItem(supply.item());
             int travelers = manifest == null ? 0 : manifest.travelers().size();
-            costs.put(supply.item(), amount(supply, plain.getMaxCount(), route.distance(), travelers));
+            costs.put(supply.item(), pricedAmount(supply, route.distance(), travelers));
         }
         return costs;
+    }
+
+    static int pricedAmount(JourneyConfig.Cost supply, int distance, int travelers) {
+        if (!isFoodPool(supply.item())) {
+            return amount(supply, plainItem(supply.item()).getMaxCount(), distance, travelers);
+        }
+        int rations = amount(supply, RATIONS_PER_STACK, distance, travelers);
+        if (rations > Integer.MAX_VALUE / RATION) throw new IllegalArgumentException("Food ration cost is too large.");
+        return rations * RATION;
+    }
+
+    static boolean isFoodPool(String item) {
+        return JourneyConfig.FOOD_POOL.equals(item);
     }
 
     static int amount(JourneyConfig.Cost supply, int stackSize, int distance, int travelers) {
@@ -85,24 +104,12 @@ final class VesselSupplies {
         AreaSnapshot arrival = evidence.landingAfter();
         var copies = stores.stream().map(index -> store(server, arrival, evidence.source().bounds(), index)).toList();
         var totals = new ArrayList<Total>();
+        // A food item already reserved as an exact cost cannot be spent again on rations.
         for (var cost : costs.entrySet()) {
-            ItemStack plain = plainItem(cost.getKey());
-            int needed = cost.getValue();
-            int aboard = 0;
-            for (var copy : copies) {
-                var inventory = copy.inventory();
-                for (int slot = 0; slot < inventory.size(); slot++) {
-                    ItemStack stack = inventory.getStack(slot);
-                    if (!ItemStack.areItemsAndComponentsEqual(plain, stack)) continue;
-                    aboard += stack.getCount();
-                    int take = Math.min(needed, stack.getCount());
-                    if (take == 0) continue;
-                    inventory.setStack(slot, take == stack.getCount() ? ItemStack.EMPTY : stack.copyWithCount(stack.getCount() - take));
-                    needed -= take;
-                }
-            }
-            totals.add(new Total(cost.getKey(), aboard, cost.getValue()));
+            if (!isFoodPool(cost.getKey())) totals.add(debit(copies, cost.getKey(), cost.getValue()));
         }
+        Integer food = costs.get(JourneyConfig.FOOD_POOL);
+        if (food != null) totals.add(debit(copies, JourneyConfig.FOOD_POOL, food));
         if (totals.stream().anyMatch(total -> total.remaining() < 0)) return new Quote(evidence, totals);
         var entities = new LinkedHashMap<>(arrival.blockEntities());
         for (var copy : copies) {
@@ -111,6 +118,59 @@ final class VesselSupplies {
         var charged = new AreaSnapshot(arrival.bounds(), arrival.palette(), arrival.paletteIndices(), entities);
         return new Quote(new VesselInspection.Result(evidence.source(), evidence.landingBefore(), charged,
                 evidence.blocks(), evidence.blockEntities()), totals);
+    }
+
+    private static Total debit(List<Store> stores, String item, int cost) {
+        boolean food = isFoodPool(item);
+        ItemStack exact = food ? ItemStack.EMPTY : plainItem(item);
+        long aboard = 0;
+        long spent = 0;
+        var foodItems = new LinkedHashMap<String, Integer>();
+        for (var store : stores) {
+            var inventory = store.inventory();
+            for (int slot = 0; slot < inventory.size(); slot++) {
+                ItemStack stack = inventory.getStack(slot);
+                if (stack.isEmpty()) continue;
+                int value = food ? foodValue(stack) : ItemStack.areItemsAndComponentsEqual(exact, stack) ? 1 : 0;
+                if (value == 0) continue;
+                aboard += (long) value * stack.getCount();
+                int take = takeCount(cost - spent, value, stack.getCount());
+                if (take == 0) continue;
+                inventory.setStack(slot, take == stack.getCount() ? ItemStack.EMPTY : stack.copyWithCount(stack.getCount() - take));
+                spent += (long) value * take;
+                if (food) foodItems.merge(Registries.ITEM.getId(stack.getItem()).toString(), take, Integer::sum);
+            }
+        }
+        long remaining = spent < cost ? aboard - cost : aboard - spent;
+        var debit = spent < cost ? List.<JourneyUi.Debit>of() : foodItems.entrySet().stream()
+                .map(stack -> new JourneyUi.Debit(stack.getKey(), stack.getValue())).toList();
+        return new Total(item, aboard, cost, remaining, debit);
+    }
+
+    static int takeCount(long needed, int value, int available) {
+        if (needed <= 0) return 0;
+        return (int) Math.min(available, (needed + value - 1) / value);
+    }
+
+    private static int foodValue(ItemStack stack) {
+        var food = stack.get(DataComponentTypes.FOOD);
+        if (food == null || !stack.contains(DataComponentTypes.CONSUMABLE) || !stack.isIn(ConventionalItemTags.FOODS)
+                || !ItemStack.areItemsAndComponentsEqual(new ItemStack(stack.getItem()), stack)) return 0;
+        return saturationUnits(food.saturation());
+    }
+
+    static int saturationUnits(float saturation) {
+        return Float.isFinite(saturation) && saturation > 0 ? Math.round(saturation * SATURATION_SCALE) : 0;
+    }
+
+    static String formatAmount(String item, long units) {
+        if (!isFoodPool(item)) return Long.toString(units);
+        long tenths = units % SATURATION_SCALE;
+        return units / SATURATION_SCALE + (tenths == 0 ? "" : "." + tenths);
+    }
+
+    static String costLabel(String item, long amount) {
+        return isFoodPool(item) ? formatAmount(item, amount) + " food saturation points" : amount + " " + item;
     }
 
     private static Store store(MinecraftServer server, AreaSnapshot arrival, AreaBounds source, int index) {
@@ -132,9 +192,7 @@ final class VesselSupplies {
         return new Store(index, copy, inventory);
     }
 
-    record Total(String item, int aboard, int cost) {
-        int remaining() { return aboard - cost; }
-    }
+    record Total(String item, long aboard, long cost, long remaining, List<JourneyUi.Debit> food) {}
     record Quote(VesselInspection.Result evidence, List<Total> totals) {
         Quote { totals = List.copyOf(totals); }
 
@@ -142,7 +200,7 @@ final class VesselSupplies {
             for (var total : totals) {
                 if (total.remaining() < 0) {
                     return (storeCount == 1 ? "The fuel container is short " : "The supply stores are short ")
-                            + -total.remaining() + " " + total.item() + ".";
+                            + costLabel(total.item(), -total.remaining()) + ".";
                 }
             }
             return null;

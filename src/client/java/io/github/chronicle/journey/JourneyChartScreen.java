@@ -24,6 +24,7 @@ final class JourneyChartScreen extends Screen {
     private static final int RUST = 0xffffad98;
 
     private JourneyUi.Chart state;
+    private List<SupplyLine> supplyLines;
     private boolean chartTab = true;
     private boolean pending;
     private boolean timedOut;
@@ -34,12 +35,14 @@ final class JourneyChartScreen extends Screen {
     JourneyChartScreen(JourneyUi.Chart state) {
         super(Text.literal("Navigation table"));
         this.state = state;
+        supplyLines = supplyLines(state);
         boardingFocus = state.reviewing();
     }
 
     void update(JourneyUi.Chart updated) {
         if (!updated.token().equals(state.token())) return;
         state = updated;
+        supplyLines = supplyLines(updated);
         pending = false;
         pendingTicks = -1;
         timedOut = false;
@@ -235,21 +238,24 @@ final class JourneyChartScreen extends Screen {
         int row = section + 13;
         if (detailPage < supplies) {
             context.drawTextWithShadow(textRenderer, Text.literal(pageLabel("Supplies", detailPage, supplies)), x, row, 0xffcad1bf);
-            if (state.supplies().isEmpty()) {
+            if (supplyLines.isEmpty()) {
                 context.drawTextWithShadow(textRenderer, Text.literal("No supplies quoted."), x, row + 13, MUTED);
             } else {
                 String columns = "Aboard / Cost / After";
                 context.drawTextWithShadow(textRenderer, columns, left + detailWidth - 14 - textRenderer.getWidth(columns), row, MUTED);
             }
             int from = detailPage * rows;
-            for (int index = from; index < Math.min(state.supplies().size(), from + rows); index++) {
-                JourneyUi.Supply supply = state.supplies().get(index);
+            for (int index = from; index < Math.min(supplyLines.size(), from + rows); index++) {
+                SupplyLine supply = supplyLines.get(index);
                 row += 13;
-                context.drawTextWithShadow(textRenderer, Text.literal(textRenderer.trimToWidth(itemLabel(supply.item()), Math.max(45, detailWidth / 2 - 35))), x, row, PAPER);
-                int remaining = supply.aboard() - supply.cost();
-                String value = supply.aboard() + " / " + supply.cost() + " / " + (remaining >= 0 ? remaining : "Short " + -remaining);
-                context.drawTextWithShadow(textRenderer, Text.literal(value), left + detailWidth - 14 - textRenderer.getWidth(value), row,
-                        supply.aboard() >= supply.cost() ? OCHRE : RUST);
+                if (supply.values().isEmpty()) {
+                    context.drawTextWithShadow(textRenderer, textRenderer.trimToWidth(supply.label(), detailWidth - 28), x, row, MUTED);
+                } else {
+                    int valuesWidth = textRenderer.getWidth(supply.values());
+                    context.drawTextWithShadow(textRenderer, textRenderer.trimToWidth(supply.label(), Math.max(1, detailWidth - 38 - valuesWidth)), x, row, PAPER);
+                    context.drawTextWithShadow(textRenderer, supply.values(), left + detailWidth - 14 - valuesWidth, row,
+                            supply.shortage() ? RUST : OCHRE);
+                }
             }
         } else if (detailPage < supplies + conditions) {
             int page = detailPage - supplies;
@@ -299,13 +305,31 @@ final class JourneyChartScreen extends Screen {
         return fallback.replace('_', ' ');
     }
 
+    private List<SupplyLine> supplyLines(JourneyUi.Chart chart) {
+        var lines = new ArrayList<SupplyLine>();
+        for (var supply : chart.supplies()) {
+            String item = supply.item();
+            String label = VesselSupplies.isFoodPool(item) ? "Food (saturation)" : itemLabel(item);
+            boolean shortage = supply.remaining() < 0;
+            String remaining = shortage ? "Short " + VesselSupplies.formatAmount(item, -supply.remaining())
+                    : VesselSupplies.formatAmount(item, supply.remaining());
+            String values = VesselSupplies.formatAmount(item, supply.aboard()) + " / "
+                    + VesselSupplies.formatAmount(item, supply.cost()) + " / " + remaining;
+            lines.add(new SupplyLine(label, values, shortage));
+            for (var food : supply.food()) {
+                lines.add(new SupplyLine("Spend " + food.count() + " × " + itemLabel(food.item()), "", false));
+            }
+        }
+        return List.copyOf(lines);
+    }
+
     private int contentRows(int top, int detailHeight) {
         int sectionRows = (actionY(top, detailHeight) - (top + 11 + 62 + 9)) / 13;
         return Math.max(1, Math.min(12, sectionRows));
     }
 
     private int supplyPages(int detailHeight) {
-        return pages(state.supplies().size(), contentRows(0, detailHeight));
+        return pages(supplyLines.size(), contentRows(0, detailHeight));
     }
 
     private int conditionPages(int detailHeight) {
@@ -362,4 +386,5 @@ final class JourneyChartScreen extends Screen {
         context.fill(x, y, x + 1, y + height, color); context.fill(x + width - 1, y, x + width, y + height, color);
     }
     private record CrewRow(String where, String name) {}
+    private record SupplyLine(String label, String values, boolean shortage) {}
 }

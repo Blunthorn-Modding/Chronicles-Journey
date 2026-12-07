@@ -176,7 +176,7 @@ final class JourneyNavigation {
             chart.selected = route == null ? "" : route.id();
             var preview = evaluated == null ? preview(server, player, setup, dock, route) : evaluated;
             var totals = preview.quote == null ? List.<JourneyUi.Supply>of() : preview.quote.totals().stream()
-                    .map(total -> new JourneyUi.Supply(total.item(), total.aboard(), total.cost())).toList();
+                    .map(total -> new JourneyUi.Supply(total.item(), total.aboard(), total.cost(), total.remaining(), total.food())).toList();
             if (notice.isEmpty()) notice = preview.problem.isEmpty() ? "Ready to depart." : preview.problem;
             view = new JourneyUi.Chart(chart.token, config.vessel().name(), dock.destination(), chart.selected, nodes, edges,
                     totals, preview.condition, preview.aboard, preview.ashore, notice, preview.problem.isEmpty(), chart.review != null);
@@ -255,7 +255,7 @@ final class JourneyNavigation {
                            VesselSupplies.Quote quote, List<Integer> stores, String problem) {
         Review proof(Journey.Setup setup, JourneyConfig.Route route) throws IOException {
             var evidence = quote.evidence();
-            return new Review(setup.configHash(), route.id(), manifest, hash(evidence.source()),
+            return new Review(setup.configHash(), route.id(), manifest, quote.totals(), hash(evidence.source()),
                     hash(evidence.landingBefore()), hash(evidence.landingAfter()));
         }
 
@@ -264,5 +264,6 @@ final class JourneyNavigation {
         }
     }
 
-    private record Review(String config, String route, PassengerManifest manifest, String source, String landing, String debit) {}
+    private record Review(String config, String route, PassengerManifest manifest, List<VesselSupplies.Total> supplies,
+                          String source, String landing, String debit) {}
 }

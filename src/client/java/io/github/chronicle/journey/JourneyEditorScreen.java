@@ -102,7 +102,7 @@ final class JourneyEditorScreen extends Screen {
         input(x + 442, y + 80, width - 442, "Distance", Integer.toString(value.distance), v -> value.distance = bounded(v, 1, 1000, value.distance));
         cost = clamp(cost, value.costs.size());
         button("Add coal", x, y + 108, 132, () -> addCost(value, "minecraft:coal", JourneyConfig.Basis.DISTANCE), editable());
-        button("Add bread", x + 136, y + 108, 132, () -> addCost(value, "minecraft:bread", JourneyConfig.Basis.DISTANCE_TRAVELER), editable());
+        button("Add food", x + 136, y + 108, 132, () -> addCost(value, JourneyConfig.FOOD_POOL, JourneyConfig.Basis.DISTANCE_TRAVELER), editable());
         button("Add supply", x + 272, y + 108, 132, () -> addCost(value, "", JourneyConfig.Basis.FIXED), editable());
         input(x, y + 184, width / 2 - 2, "Discovery Event", value.event, v -> value.event = v);
         input(x + width / 2 + 2, y + 184, width - width / 2 - 2, "Discovery book", value.book, v -> value.book = v);
@@ -111,9 +111,11 @@ final class JourneyEditorScreen extends Screen {
         button("Prev supply", x, y + 132, 156, () -> { cost = Math.max(0, cost - 1); clearAndInit(); }, cost > 0);
         button("Next supply", x + 160, y + 132, 156, () -> { cost = Math.min(value.costs.size() - 1, cost + 1); clearAndInit(); }, cost + 1 < value.costs.size());
         button("Delete supply", x + 320, y + 132, 164, () -> { value.costs.remove(cost); cost = clamp(cost, value.costs.size()); clearAndInit(); }, editable());
-        input(x, y + 156, 195, "Item ID", supply.item, v -> supply.item = v);
+        boolean foodPool = supply.item.equals(JourneyConfig.FOOD_POOL);
+        input(x, y + 156, 195, foodPool ? "Food pool" : "Item ID", supply.item, v -> supply.item = v);
         input(x + 199, y + 156, 110, "Quantity", Integer.toString(supply.count), v -> supply.count = positive(v, supply.count));
-        button(supply.unit.equals("items") ? "Items" : "Stacks", x + 313, y + 156, 105, () -> { supply.unit = supply.unit.equals("items") ? "stacks" : "items"; clearAndInit(); }, editable());
+        String unit = supply.unit.equals("stacks") ? "Stacks" : foodPool ? "Rations" : "Items";
+        button(unit, x + 313, y + 156, 105, () -> { supply.unit = supply.unit.equals("items") ? "stacks" : "items"; clearAndInit(); }, editable());
         String scope = switch (supply.basis) {
             case FIXED -> "Fixed cost";
             case DISTANCE -> "Per distance";
