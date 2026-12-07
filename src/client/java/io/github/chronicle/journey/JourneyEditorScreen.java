@@ -101,9 +101,9 @@ final class JourneyEditorScreen extends Screen {
         button("To: " + islandLabel(value.to), x + 288, y + 80, 150, () -> { value.to = nextIsland(value.to, value.from); clearAndInit(); }, editable());
         input(x + 442, y + 80, width - 442, "Distance", Integer.toString(value.distance), v -> value.distance = bounded(v, 1, 1000, value.distance));
         cost = clamp(cost, value.costs.size());
-        button("Add coal", x, y + 108, 132, () -> addCost(value, "minecraft:coal", "distance"), editable());
-        button("Add bread", x + 136, y + 108, 132, () -> addCost(value, "minecraft:bread", "traveler"), editable());
-        button("Add supply", x + 272, y + 108, 132, () -> addCost(value, "", "fixed"), editable());
+        button("Add coal", x, y + 108, 132, () -> addCost(value, "minecraft:coal", JourneyConfig.Basis.DISTANCE), editable());
+        button("Add bread", x + 136, y + 108, 132, () -> addCost(value, "minecraft:bread", JourneyConfig.Basis.DISTANCE_TRAVELER), editable());
+        button("Add supply", x + 272, y + 108, 132, () -> addCost(value, "", JourneyConfig.Basis.FIXED), editable());
         input(x, y + 184, width / 2 - 2, "Discovery Event", value.event, v -> value.event = v);
         input(x + width / 2 + 2, y + 184, width - width / 2 - 2, "Discovery book", value.book, v -> value.book = v);
         if (selectedCost() == null) return;
@@ -114,11 +114,16 @@ final class JourneyEditorScreen extends Screen {
         input(x, y + 156, 195, "Item ID", supply.item, v -> supply.item = v);
         input(x + 199, y + 156, 110, "Quantity", Integer.toString(supply.count), v -> supply.count = positive(v, supply.count));
         button(supply.unit.equals("items") ? "Items" : "Stacks", x + 313, y + 156, 105, () -> { supply.unit = supply.unit.equals("items") ? "stacks" : "items"; clearAndInit(); }, editable());
-        String scope = switch (supply.basis) { case "distance" -> "Per distance"; case "traveler" -> "Per traveler"; default -> "Fixed cost"; };
+        String scope = switch (supply.basis) {
+            case FIXED -> "Fixed cost";
+            case DISTANCE -> "Per distance";
+            case TRAVELER -> "Per traveler";
+            case DISTANCE_TRAVELER -> "Distance × crew";
+        };
         button(scope, x + 422, y + 156, width - 422, () -> { supply.basis = nextBasis(supply.basis); clearAndInit(); }, editable());
     }
 
-    private void addCost(Route route, String item, String basis) {
+    private void addCost(Route route, String item, JourneyConfig.Basis basis) {
         for (int index = 0; index < route.costs.size(); index++) {
             if (route.costs.get(index).item.equals(item)) {
                 cost = index;
@@ -282,7 +287,10 @@ final class JourneyEditorScreen extends Screen {
     private static int coordinate(String value, int fallback) { return bounded(value, 0, 1000, fallback); }
     private static int positive(String value, int fallback) { return bounded(value, 1, 65_536, fallback); }
     private static int signed(String value, int fallback) { try { return Math.max(-30_000_000, Math.min(30_000_000, Integer.parseInt(value))); } catch (NumberFormatException ignored) { return fallback; } }
-    private static String nextBasis(String basis) { return switch (basis) { case "fixed" -> "distance"; case "distance" -> "traveler"; default -> "fixed"; }; }
+    private static JourneyConfig.Basis nextBasis(JourneyConfig.Basis basis) {
+        var choices = JourneyConfig.Basis.values();
+        return choices[(basis.ordinal() + 1) % choices.length];
+    }
     private Island selectedIsland() { return draft.destinations.isEmpty() ? null : draft.destinations.get(destination); }
     private Route selectedRoute() { return draft.routes.isEmpty() ? null : draft.routes.get(route); }
     private Cost selectedCost() { Route value = selectedRoute(); return value == null || value.costs.isEmpty() ? null : value.costs.get(cost); }
@@ -419,8 +427,7 @@ final class JourneyEditorScreen extends Screen {
                     route.book = passage.discovery().book();
                 }
                 for (var supply : passage.supplies()) {
-                    route.costs.add(new Cost(supply.item(), supply.count(), supply.stacks() ? "stacks" : "items",
-                            supply.basis().name().toLowerCase(Locale.ROOT)));
+                    route.costs.add(new Cost(supply.item(), supply.count(), supply.stacks() ? "stacks" : "items", supply.basis()));
                 }
                 draft.routes.add(route);
             }
@@ -453,7 +460,7 @@ final class JourneyEditorScreen extends Screen {
             var paths = new ArrayList<JourneyConfig.Route>();
             for (var route : routes) {
                 var supplies = route.costs.stream().map(cost -> new JourneyConfig.Cost(cost.item.trim(), cost.count,
-                        cost.unit.equals("stacks"), JourneyConfig.Basis.valueOf(cost.basis.toUpperCase(Locale.ROOT)))).toList();
+                        cost.unit.equals("stacks"), cost.basis)).toList();
                 var discovery = route.event.isBlank() && route.book.isBlank() ? null
                         : new JourneyConfig.Discovery(route.event.trim(), route.book.trim());
                 paths.add(new JourneyConfig.Route(route.id.trim(), route.from.trim(), route.to.trim(), route.distance, supplies, discovery));
@@ -474,7 +481,19 @@ final class JourneyEditorScreen extends Screen {
     }
     private static final class Island { String id,label,dimension,point; long pointRevision; int x,y; Island(String id,String label,String dimension,String point,long pointRevision,int x,int y){this.id=id;this.label=label;this.dimension=dimension;this.point=point;this.pointRevision=pointRevision;this.x=x;this.y=y;} }
     private static final class Route { String id,from,to,event="",book=""; int distance=1; final List<Cost> costs=new ArrayList<>(); Route(String id,String from,String to){this.id=id;this.from=from;this.to=to;} }
-    private static final class Cost { String item,unit,basis; int count; Cost(String item,int count,String unit,String basis){this.item=item;this.count=count;this.unit=unit;this.basis=basis;} }
+    private static final class Cost {
+        String item;
+        String unit;
+        int count;
+        JourneyConfig.Basis basis;
+
+        Cost(String item, int count, String unit, JourneyConfig.Basis basis) {
+            this.item = item;
+            this.count = count;
+            this.unit = unit;
+            this.basis = basis;
+        }
+    }
     private static final class Vessel { String name,initial,region; long regionRevision; final List<Position> stores=new ArrayList<>(); Vessel(String name,String initial,String region,long revision){this.name=name;this.initial=initial;this.region=region;regionRevision=revision;} }
     private static final class Component { String label; final List<RequiredBlock> blocks=new ArrayList<>(); Component(String label){this.label=label;} }
     private static final class RequiredBlock { String id; final Position position; RequiredBlock(String id,int x,int y,int z){this.id=id;position=new Position(x,y,z);} }

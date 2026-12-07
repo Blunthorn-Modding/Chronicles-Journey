@@ -28,7 +28,8 @@ final class VesselSupplies {
     static Map<String, Integer> costs(JourneyConfig.Route route, PassengerManifest manifest) {
         var costs = new LinkedHashMap<String, Integer>();
         for (var supply : route.supplies()) {
-            if (manifest == null && supply.basis() == JourneyConfig.Basis.TRAVELER) {
+            if (manifest == null && (supply.basis() == JourneyConfig.Basis.TRAVELER
+                    || supply.basis() == JourneyConfig.Basis.DISTANCE_TRAVELER)) {
                 throw new IllegalStateException("Use passenger passage for a per-traveler supply cost.");
             }
             var plain = plainItem(supply.item());
@@ -43,6 +44,7 @@ final class VesselSupplies {
             case FIXED -> 1;
             case DISTANCE -> distance;
             case TRAVELER -> travelers;
+            case DISTANCE_TRAVELER -> distance * travelers;
         };
         long amount = (long) supply.count() * (supply.stacks() ? stackSize : 1) * multiplier;
         if (amount > Integer.MAX_VALUE) throw new IllegalArgumentException("Supply cost is too large for " + supply.item() + ".");

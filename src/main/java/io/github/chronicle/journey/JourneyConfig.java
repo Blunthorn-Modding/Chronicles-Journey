@@ -58,7 +58,7 @@ record JourneyConfig(Map<String, Destination> destinations, List<Route> routes, 
         }
     }
 
-    enum Basis { FIXED, DISTANCE, TRAVELER }
+    enum Basis { FIXED, DISTANCE, TRAVELER, DISTANCE_TRAVELER }
     record Cost(String item, int count, boolean stacks, Basis basis) {}
     record Discovery(String event, String book) {}
 
@@ -78,12 +78,12 @@ record JourneyConfig(Map<String, Destination> destinations, List<Route> routes, 
         try { text = StandardCharsets.UTF_8.newDecoder().decode(ByteBuffer.wrap(bytes)).toString(); }
         catch (CharacterCodingException badEncoding) { throw new IllegalArgumentException("Journey configuration must be UTF-8.", badEncoding); }
         JsonObject json = BookConfig.strictObject(text);
-        long schema = integer(json.get("schema"), "schema", 1, 5);
-        boolean editor = schema == 5;
-        JsonObject root = switch ((int) schema) {
+        int schema = (int) integer(json.get("schema"), "schema", 1, 6);
+        boolean editor = schema >= 5;
+        JsonObject root = switch (schema) {
             case 1 -> object(json, "configuration", "schema", "destinations", "routes");
             case 4 -> object(json, "configuration", "schema", "destinations", "routes", "requiredComponents", "vessel");
-            case 5 -> object(json, "configuration", "schema", "destinations", "routes", "requiredComponents", "vessel", "allowAshore", "crewCanDepart");
+            case 5, 6 -> object(json, "configuration", "schema", "destinations", "routes", "requiredComponents", "vessel", "allowAshore", "crewCanDepart");
             default -> object(json, "configuration", "schema", "destinations", "routes", "requiredComponents");
         };
 
@@ -116,7 +116,7 @@ record JourneyConfig(Map<String, Destination> destinations, List<Route> routes, 
                 throw new IllegalArgumentException("Route " + id + " needs two distinct configured destinations.");
             }
             if (routes.stream().anyMatch(route -> route.id().equals(id))) throw new IllegalArgumentException("Duplicate route: " + id);
-            routes.add(new Route(id, from, to, editor ? distance(row) : 1, costs(row, editor), gated ? discovery(row.get("discovery")) : null));
+            routes.add(new Route(id, from, to, editor ? distance(row) : 1, costs(row, schema), gated ? discovery(row.get("discovery")) : null));
         }
         Vessel vessel = schema == 4 ? vessel(root.get("vessel"), destinations) : editor ? nullableVessel(root.get("vessel"), destinations) : null;
         return new JourneyConfig(destinations, routes, schema == 1 ? List.of() : components(root), vessel,
@@ -125,7 +125,7 @@ record JourneyConfig(Map<String, Destination> destinations, List<Route> routes, 
 
     byte[] encode() {
         var root = new JsonObject();
-        root.addProperty("schema", 5);
+        root.addProperty("schema", 6);
         var destinationsJson = new JsonArray();
         for (Destination destination : destinations.values()) {
             var row = new JsonObject();
@@ -180,14 +180,19 @@ record JourneyConfig(Map<String, Destination> destinations, List<Route> routes, 
         row.add("stores", stores); return row;
     }
 
-    private static List<Cost> costs(JsonObject row, boolean editor) {
+    private static List<Cost> costs(JsonObject row, int schema) {
+        boolean editor = schema >= 5;
         var costs = new ArrayList<Cost>(); var items = new HashSet<String>();
         for (JsonElement cost : array(row, "costs", 16)) {
             JsonObject item = editor ? object(cost, "route cost", "item", "count", "unit", "basis") : object(cost, "route cost", "item", "count");
             String itemId = namespacedId(item, "item");
             if (!items.add(itemId)) throw new IllegalArgumentException("Duplicate cost item for route " + row.get("id").getAsString() + ": " + itemId);
             int count = (int) integer(item.get("count"), "count", 1, 65_536);
-            costs.add(new Cost(itemId, count, editor && unit(item, "unit").equals("stacks"), editor ? basis(item, "basis") : Basis.FIXED));
+            Basis pricing = editor ? basis(item, "basis") : Basis.FIXED;
+            if (schema == 5 && pricing == Basis.TRAVELER && itemId.equals("minecraft:bread")) {
+                pricing = Basis.DISTANCE_TRAVELER;
+            }
+            costs.add(new Cost(itemId, count, editor && unit(item, "unit").equals("stacks"), pricing));
         }
         return List.copyOf(costs);
     }
@@ -250,11 +255,12 @@ record JourneyConfig(Map<String, Destination> destinations, List<Route> routes, 
     private static String namespacedId(JsonObject row, String name) { String value = string(row, name, 128); if (!AuthoringSite.NAMESPACED_ID.matcher(value).matches()) throw new IllegalArgumentException(name + " must be a namespaced Minecraft ID."); return value; }
     private static String unit(JsonObject row, String name) { String value = string(row, name, 8); if (!value.equals("items") && !value.equals("stacks")) throw new IllegalArgumentException(name + " must be items or stacks."); return value; }
     private static Basis basis(JsonObject row, String name) {
-        return switch (string(row, name, 9)) {
+        return switch (string(row, name, 17)) {
             case "fixed" -> Basis.FIXED;
             case "distance" -> Basis.DISTANCE;
             case "traveler" -> Basis.TRAVELER;
-            default -> throw new IllegalArgumentException(name + " must be fixed, distance or traveler.");
+            case "distance_traveler" -> Basis.DISTANCE_TRAVELER;
+            default -> throw new IllegalArgumentException(name + " must be fixed, distance, traveler or distance_traveler.");
         };
     }
     private static boolean bool(JsonObject row, String name) { JsonElement field = row.get(name); if (field == null || !field.isJsonPrimitive() || !field.getAsJsonPrimitive().isBoolean()) throw new IllegalArgumentException(name + " must be true or false."); return field.getAsBoolean(); }

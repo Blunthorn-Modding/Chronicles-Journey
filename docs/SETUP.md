@@ -13,7 +13,7 @@ Create each landing Point in Chronicle's Locations editor and mark the vessel in
 3. In **Vessel**, choose its initial dock and Core Region. Enter the offsets of the onboard chests and barrels that hold supplies. Use **Readiness** to define any component blocks the ship needs to move.
 4. In **Rules**, choose whether crew may stay ashore and whether any traveler can confirm departure or a traveling operator must confirm. Save the expedition to apply the settings.
 
-**Coal fuel** can cost items or stacks per route distance unit. **Bread rations** can cost items or stacks per traveler aboard. For example, a distance of 3 at 4 coal per unit costs 12 coal, and 2 bread per traveler costs 6 bread for 3 travelers. A stack uses the configured item's own maximum stack size. Plain items from multiple stacks can add up to the exact cost. Map coordinates position the markers. Enter each passage's distance independently.
+**Coal fuel** defaults to a rate per route distance unit. **Bread rations** default to **Distance × crew**. At a rate of 1 bread and a distance of 5, the ship needs 5 bread for one traveler, 10 for two, and 15 for three. Select **Items** or **Stacks** for either supply. A stack uses the configured item's own maximum stack size. Plain items from multiple stacks can add up to the exact cost. Map coordinates position the markers. Enter each passage's distance independently.
 
 ## Use the navigation table
 
@@ -23,11 +23,11 @@ The table uses the [same dedicated-server passenger transfer pilot](#passenger-t
 
 ## Configuration file reference
 
-The editor saves `world/chronicle/journey.json`. Schemas 1 through 4 still load. The first editor save converts them to schema 5, with chart positions assigned to legacy islands, a distance of 1 for legacy routes, and existing fixed item costs preserved. To edit the file directly, stop the server. Replace the illustrative dimension keys, Point IDs and revisions with those of your map.
+The editor saves `world/chronicle/journey.json` in schema 6. Schemas 1 through 5 still load. Earlier charts get default marker positions and a route distance of 1 wherever those fields were absent. Schema 5 bread priced per traveler now uses distance × crew, with its quantity interpreted as a rate. Other pricing rules carry forward. To edit the file directly, stop the server. Replace the illustrative dimension keys, Point IDs and revisions with those of your map.
 
 ```json
 {
-  "schema": 5,
+  "schema": 6,
   "destinations": [
     {"id":"sky_dock","label":"Sky Dock","dimension":"minecraft:overworld","landingPoint":"dock_landing","pointRevision":1,"x":200,"y":650},
     {"id":"verdant_isles","label":"Verdant Isles","dimension":"journey:verdant_isles","landingPoint":"isles_landing","pointRevision":2,"x":750,"y":250}
@@ -35,11 +35,11 @@ The editor saves `world/chronicle/journey.json`. Schemas 1 through 4 still load.
   "routes": [
     {"id":"to_isles","from":"sky_dock","to":"verdant_isles","distance":3,"costs":[
       {"item":"minecraft:coal","count":4,"unit":"items","basis":"distance"},
-      {"item":"minecraft:bread","count":2,"unit":"items","basis":"traveler"}],
+      {"item":"minecraft:bread","count":2,"unit":"items","basis":"distance_traveler"}],
       "discovery":{"event":"journey:isles_chart_found","book":"journey:isles_chart"}},
     {"id":"to_dock","from":"verdant_isles","to":"sky_dock","distance":3,"costs":[
       {"item":"minecraft:coal","count":4,"unit":"items","basis":"distance"},
-      {"item":"minecraft:bread","count":2,"unit":"items","basis":"traveler"}],
+      {"item":"minecraft:bread","count":2,"unit":"items","basis":"distance_traveler"}],
       "discovery":{"event":"journey:isles_chart_found","book":"journey:isles_chart"}}
   ],
   "requiredComponents": [
@@ -55,7 +55,7 @@ The editor saves `world/chronicle/journey.json`. Schemas 1 through 4 still load.
 }
 ```
 
-**Game setup → Journey expedition** reports configured routes, unknown cost items, world availability and landing Point validity. After moving a Point, reselect it in the editor to use its new revision. Fix configuration parse errors using the server log. Schema 5 supports map coordinates from 0 to 1000, distances from 1 to 1000, and a cost `basis` of `fixed`, `distance` or `traveler`. Empty destination and route lists with `"vessel": null` allow initial setup before a vessel is registered.
+**Game setup → Journey expedition** reports configured routes, unknown cost items, world availability and landing Point validity. After moving a Point, reselect it in the editor to use its new revision. Fix configuration parse errors using the server log. Schema 6 supports map coordinates from 0 to 1000, distances from 1 to 1000, and a cost `basis` of `fixed`, `distance`, `traveler` or `distance_traveler`. Empty destination and route lists with `"vessel": null` allow initial setup before a vessel is registered.
 
 Use `/chronicle journey inspect <route>` as an operator to check a registered vessel. If there is no registered vessel, append `<region>` in the route's source world. Quote IDs containing a colon. Journey translates the Region by the difference between the two landing Points, rounded down to their block positions. The check covers up to 4,096 cells, requires both footprints already loaded and clear of entities, and refuses blocks in the landing footprint. It reconstructs supported block entity data in memory at the new coordinates, including chests and lecterns. The vessel and cargo stay where they are. [Implementation plan](JOURNEY_IMPLEMENTATION_PLAN.md)
 
