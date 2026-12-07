@@ -12,6 +12,9 @@
   "entrypoints": {
     "main": [
       "io.github.chronicle.journey.Journey"
+    ],
+    "client": [
+      "io.github.chronicle.journey.JourneyClient"
     ]
   },
   "mixins": [

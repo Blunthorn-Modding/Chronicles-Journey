@@ -8,6 +8,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import io.github.chronicle.core.authoring.AuthoringSite;
 import io.github.chronicle.core.authoring.BlockPosition;
 import java.nio.charset.StandardCharsets;
+import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
 
@@ -107,6 +108,61 @@ final class JourneyConfigTest {
         assertThrows(IllegalArgumentException.class, () -> decode(config.replace("\"x\":3", "\"x\":0")));
         assertThrows(IllegalArgumentException.class, () -> decode(config.replace("\"initialDestination\":\"sky_dock\"",
                 "\"initialDestination\":\"missing\"")));
+    }
+
+    @Test
+    void schemaFivePersistsEditorPlacementPricingAndDeparturePolicy() {
+        String config = """
+                {"schema":5,"destinations":[
+                  {"id":"sky_dock","label":"Sky Dock","dimension":"minecraft:overworld","landingPoint":"dock","pointRevision":1,"x":100,"y":200},
+                  {"id":"isles","label":"Verdant Isles","dimension":"journey:isles","landingPoint":"isles_dock","pointRevision":2,"x":900,"y":700}
+                ],"routes":[
+                  {"id":"outbound","from":"sky_dock","to":"isles","distance":12,"costs":[
+                    {"item":"minecraft:coal","count":2,"unit":"stacks","basis":"distance"},
+                    {"item":"minecraft:bread","count":3,"unit":"items","basis":"traveler"}
+                  ]}
+                ],"requiredComponents":[],"vessel":null,"allowAshore":false,"crewCanDepart":true}
+                """;
+        var decoded = decode(config);
+        assertEquals(100, decoded.destinations().get("sky_dock").x());
+        assertEquals(700, decoded.destinations().get("isles").y());
+        assertEquals(12, decoded.routes().getFirst().distance());
+        assertEquals(List.of(new JourneyConfig.Cost("minecraft:coal", 2, true, JourneyConfig.Basis.DISTANCE),
+                new JourneyConfig.Cost("minecraft:bread", 3, false, JourneyConfig.Basis.TRAVELER)), decoded.routes().getFirst().supplies());
+        assertEquals(Map.of("minecraft:coal", 2, "minecraft:bread", 3), decoded.routes().getFirst().costs());
+        assertTrue(!decoded.allowAshore());
+        assertTrue(decoded.crewCanDepart());
+        assertNull(decoded.vessel());
+        assertEquals(decoded, JourneyConfig.decode(decoded.encode()));
+    }
+
+    @Test
+    void schemaFiveRejectsInvalidEditorFieldsAndMigratesLegacyPlacement() {
+        String config = """
+                {"schema":5,"destinations":[
+                  {"id":"sky_dock","label":"Sky Dock","dimension":"minecraft:overworld","landingPoint":"dock","pointRevision":1,"x":100,"y":200},
+                  {"id":"isles","label":"Verdant Isles","dimension":"journey:isles","landingPoint":"isles_dock","pointRevision":2,"x":900,"y":700}
+                ],"routes":[
+                  {"id":"outbound","from":"sky_dock","to":"isles","distance":12,"costs":[
+                    {"item":"minecraft:coal","count":2,"unit":"items","basis":"distance"}
+                  ]}
+                ],"requiredComponents":[],"vessel":null,"allowAshore":true,"crewCanDepart":false}
+                """;
+        assertThrows(IllegalArgumentException.class, () -> decode(config.replace("\"x\":100", "\"x\":1001")));
+        assertThrows(IllegalArgumentException.class, () -> decode(config.replace("\"distance\":12", "\"distance\":0")));
+        assertThrows(IllegalArgumentException.class, () -> decode(config.replace("\"basis\":\"distance\"", "\"basis\":\"crew\"")));
+        assertThrows(IllegalArgumentException.class, () -> decode(config.replace("\"allowAshore\":true", "\"allowAshore\":\"true\"")));
+        assertThrows(IllegalArgumentException.class, () -> decode(config.replace("\"vessel\":null", "\"vessel\":{}")));
+        var legacy = decode(VALID);
+        assertEquals(100, legacy.destinations().get("sky_dock").x());
+        assertEquals(125, legacy.destinations().get("sky_dock").y());
+        assertEquals(260, legacy.destinations().get("isles").x());
+        assertEquals(125, legacy.destinations().get("isles").y());
+        assertTrue(legacy.allowAshore());
+        assertTrue(!legacy.crewCanDepart());
+        assertTrue(new String(legacy.encode(), StandardCharsets.UTF_8).contains("\"schema\":5"));
+        assertEquals(1, legacy.routes().getFirst().distance());
+        assertEquals(JourneyConfig.Basis.FIXED, legacy.routes().getFirst().supplies().getFirst().basis());
     }
 
     @Test

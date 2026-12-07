@@ -1,0 +1,126 @@
+package io.github.chronicle.journey;
+
+import io.github.chronicle.core.areas.AreaBounds;
+import io.github.chronicle.core.authoring.AuthoringSite;
+import io.github.chronicle.core.server.AuthoringRuntime;
+import io.github.chronicle.core.server.GameSetupTools;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.util.Comparator;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
+import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.command.ServerCommandSource;
+import net.minecraft.server.network.ServerPlayNetworkHandler;
+import net.minecraft.server.network.ServerPlayerEntity;
+
+/** Organizer-only setup using Core authoring sites and a revision-checked campaign file. */
+final class JourneyExpeditionEditor {
+    private static final Map<ServerPlayNetworkHandler, JourneyUi.Editor> EDITORS = new HashMap<>();
+
+    private JourneyExpeditionEditor() {}
+
+    static String open(ServerCommandSource source) throws IOException {
+        requireEditing(source);
+        var player = source.getPlayer();
+        if (player == null || !ServerPlayNetworking.canSend(player, JourneyUi.View.ID)) {
+            throw new IllegalStateException("Open the editor in game with the matching Journey client.");
+        }
+        var server = source.getServer();
+        var view = view(server, UUID.randomUUID(), Journey.editorSetup(server), "");
+        JourneyNavigation.close(player.networkHandler);
+        EDITORS.put(player.networkHandler, view);
+        ServerPlayNetworking.send(player, JourneyUi.View.editor(view, true));
+        return "Opened Journey expedition editor.";
+    }
+
+    static void close(ServerPlayNetworkHandler handler) {
+        EDITORS.remove(handler);
+    }
+
+    static void save(MinecraftServer server, ServerPlayerEntity player, JourneyUi.Request request) {
+        var state = EDITORS.get(player.networkHandler);
+        if (state == null || !state.token().equals(request.token())) return;
+        var source = player.getCommandSource();
+        var denied = GameSetupTools.guardReason(source, GameSetupTools.Guard.EDIT);
+        if (denied != null) {
+            EDITORS.remove(player.networkHandler);
+            ServerPlayNetworking.send(player, JourneyUi.View.editor(new JourneyUi.Editor(state.token(), "", "", List.of(), denied, false), false));
+            return;
+        }
+        JourneyUi.Editor view;
+        try {
+            var setup = Journey.editorSetup(server);
+            if (!state.revision().equals(setup.configHash())) {
+                throw new IllegalStateException("Another editor saved the expedition. Reopen to review that version.");
+            }
+            var draft = JourneyConfig.decode(request.value().getBytes(StandardCharsets.UTF_8));
+            var sites = AuthoringRuntime.get(server).service().state().sites();
+            var journal = Journey.requireJournal(server);
+            journal.requireEmpty();
+            validate(draft, sites, journal.current());
+            var saved = Journey.saveSetup(server, state.revision(), draft);
+            view = view(server, state.token(), saved, "Expedition saved.");
+            EDITORS.put(player.networkHandler, view);
+        } catch (IllegalArgumentException | IllegalStateException | IOException failure) {
+            view = new JourneyUi.Editor(state.token(), state.revision(), state.config(), state.sites(), JourneyNavigation.message(failure), true);
+        }
+        ServerPlayNetworking.send(player, JourneyUi.View.editor(view, false));
+    }
+
+    private static void validate(JourneyConfig config, Map<String, AuthoringSite> sites, TransferJournal.Prepared evidence) {
+        for (var destination : config.destinations().values()) {
+            var site = sites.get(destination.landingPoint());
+            if (!(site instanceof AuthoringSite.Location point) || !point.dimension().equals(destination.dimension())
+                    || point.revision() != destination.pointRevision()) {
+                throw new IllegalArgumentException(destination.label() + " needs a current Core landing Point. "
+                        + Journey.landingStatus(destination, site));
+            }
+        }
+        for (var route : config.routes()) {
+            for (var supply : route.supplies()) {
+                int stack = VesselSupplies.plainItem(supply.item()).getMaxCount();
+                VesselSupplies.amount(supply, stack, route.distance(), PassengerManifest.MAX_CREW);
+            }
+        }
+        VesselReadiness.validateConfiguration(config.requiredComponents());
+        if (config.vessel() == null) {
+            if (evidence != null && evidence.leg() != null) throw new IllegalStateException("Keep the traveled vessel registered in this expedition.");
+            return;
+        }
+        var dock = VesselRegistration.current(config, sites, evidence);
+        var bounds = dock.bounds();
+        if (bounds.cells() > VesselInspection.MAX_CELLS) throw new IllegalArgumentException("The vessel Region may cover up to 4,096 blocks.");
+        for (var store : config.vessel().stores()) requireInside(bounds, store.x(), store.y(), store.z(), "Supply store");
+        for (var component : config.requiredComponents()) {
+            for (var block : component.blocks()) {
+                var offset = block.offset();
+                requireInside(bounds, offset.x(), offset.y(), offset.z(), component.label());
+            }
+        }
+    }
+
+    private static void requireInside(AreaBounds bounds, int x, int y, int z, String label) {
+        if (x >= bounds.sizeX() || y >= bounds.sizeY() || z >= bounds.sizeZ()) {
+            throw new IllegalArgumentException(label + " offset " + x + ", " + y + ", " + z + " is outside the vessel.");
+        }
+    }
+
+    private static JourneyUi.Editor view(MinecraftServer server, UUID token, Journey.Setup setup, String notice) {
+        var config = setup.config() == null ? JourneyConfig.empty() : setup.config();
+        var sites = AuthoringRuntime.get(server).service().state().sites().values().stream()
+                .filter(site -> site instanceof AuthoringSite.Location || site instanceof AuthoringSite.Region)
+                .filter(site -> site.dimension().length() <= 128)
+                .sorted(Comparator.comparing(AuthoringSite::id))
+                .map(site -> new JourneyUi.Site(site.id(), site.dimension(), site.revision(), site instanceof AuthoringSite.Region)).toList();
+        return new JourneyUi.Editor(token, setup.configHash(), new String(config.encode(), StandardCharsets.UTF_8), sites, notice, true);
+    }
+
+    private static void requireEditing(ServerCommandSource source) {
+        var denied = GameSetupTools.guardReason(source, GameSetupTools.Guard.EDIT);
+        if (denied != null) throw new IllegalStateException(denied);
+    }
+}

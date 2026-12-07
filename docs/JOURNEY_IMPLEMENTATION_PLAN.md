@@ -30,7 +30,7 @@ On 4 December 2026 the organizer deferred Immersive Aircraft. Smaller craft, the
 
 J-01 uses mod ID `chronicle_journey` and scenario ID `chronicle_journey:scenario`. The existing scenario selection marker establishes campaign identity. `world/chronicle/journey.json` is the organizer's startup configuration. Schema 1 contains `destinations` and `routes`. Each destination pins a stable ID, display name, server dimension key, and Core landing Point ID and revision. Each directed route pins its own ID, endpoints and exact item counts. Schema 2 adds required vessel components. Schema 3 adds optional route discovery conditions. Schema 4 adds one registered vessel with an initial dock, revisioned Core Region and ordered supply store offsets. Edit the file with the server stopped. [Journey setup](SETUP.md)
 
-A registered vessel uses the last committed dock and translated footprint as the source for its next departure. Journal schema 5 pins both destination IDs and the ordered supply cells, and retains readers for older journals. Journey's world-owned transfer journal tracks canonical vessel location and pending operation evidence. Core's durable Event record is the authority for book discoveries. Portable exports can contain authored content and stable IDs. Live cargo, receipt identities and private knowledge stay with the save. Treat a stopped backup of all managed dimensions and the campaign save as one restore unit.
+A registered vessel uses the last committed dock and translated footprint as the source for its next departure. Journal schema 5 pins both destination IDs and the ordered supply cells, and retains readers for older journals. Configuration schema 5 adds chart coordinates, route distance, supply units and scaling, and boarding and confirmation rules. Core's durable Event record is the authority for book discoveries. Portable exports can contain authored content and stable IDs. Live cargo, receipt identities and private knowledge stay with the save. Treat a stopped backup of all managed dimensions and the campaign save as one restore unit.
 
 ## Transfer contract to prove in J-02
 
@@ -57,7 +57,7 @@ Keep the initial supported-state list explicit. The pilot covers ordinary chests
 
 ## Crew departure policy
 
-The organizer chose to allow the ship to leave crew ashore. The initial confirmation names who travels and who stays. Require explicit acceptance of the split and review the manifest again if the roster changes before commit. Enrolled crew ashore remain where they are. At least one eligible crew member must board.
+The organizer can allow the ship to leave crew ashore or require everyone to board. The initial confirmation names who travels and who stays. Require explicit acceptance of the split and review the manifest and per-traveler quote again if the roster changes before commit. Enrolled crew ashore remain where they are. At least one eligible crew member must board.
 
 `/chronicle journey boarding` previews the split for the registered vessel from Core participation and actual vessel occupancy. Configurations without a registered vessel use `boarding <region>`. Crew who logged out ashore can stay ashore. A player partly inside the footprint, an ineligible occupant or a visiting non-crew player in the vessel needs to clear the footprint first. An offline crew member last saved aboard or with an unreadable position needs a safe disposition before the vessel can move.
 
@@ -71,9 +71,11 @@ The first discovery source is a managed Core book. Each gated edge pins both the
 
 A two-client Multiworld fixture confirmed that opening the configured managed book revealed the route to a non-operator crew member. The preset flag left it locked. The crew could still view and use the route after a restart and at the start of the next session. An unrelated gated route stayed hidden.
 
-## Navigation table review
+## Navigation table and organizer editor
 
-The interactive mockup uses sample data to show the known routes, exact supply quote, physical readiness and boarding split. Review selects the displayed manifest before the separate departure confirmation. A change in boarding requires the player to review the updated split. The compact layout gives the chart and passage details separate tabs. [Open the navigation table mockup](review/navigation-table.html)
+The in-game chart opens at a cartography table inside the registered vessel and receives a server-filtered projection. The compact layout gives the chart and passage details separate tabs. Review records fingerprints of the quote and manifest before confirmation. The organizer editor opens through Core Game setup and saves the authored graph, vessel and passage settings with a revision check. Coal can scale by the route's authored distance and bread by the current traveler count. [Journey setup](SETUP.md)
+
+A two-client Multiworld run on Core `0.4.0` verified the editor at a compact GUI scale. Changes to a chart position, route distance, supply units, pricing and confirmation policy persisted. The ordinary crew chart hid an undiscovered destination. Boarding a second traveler doubled the bread quote and kept the distance-scaled coal and stack costs unchanged. The server rejected the stale confirmation, then accepted a new review from a non-operator. The cartography table moved with the vessel, supplies were charged once, and the crew member who stayed ashore kept their position.
 
 ## Verification commands
 

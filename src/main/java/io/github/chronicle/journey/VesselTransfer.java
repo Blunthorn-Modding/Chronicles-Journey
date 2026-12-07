@@ -88,16 +88,20 @@ final class VesselTransfer {
     }
 
     static void validateSupported(MinecraftServer server, TransferJournal.Prepared draft) {
-        if (VesselInspection.overlaps(draft.source().bounds(), draft.landingBefore().bounds())) {
+        validateSupported(server, draft.source(), draft.landingBefore(), draft.landingAfter());
+    }
+
+    static void validateSupported(MinecraftServer server, AreaSnapshot source, AreaSnapshot landingBefore, AreaSnapshot landingAfter) {
+        if (VesselInspection.overlaps(source.bounds(), landingBefore.bounds())) {
             throw new IllegalStateException("Transfer footprints overlap.");
         }
-        for (int i = 0; i < draft.source().cells(); i++) {
-            AreaCell origin = draft.source().cell(i);
-            AreaCell before = draft.landingBefore().cell(i);
-            AreaCell after = draft.landingAfter().cell(i);
+        for (int i = 0; i < source.cells(); i++) {
+            AreaCell origin = source.cell(i);
+            AreaCell before = landingBefore.cell(i);
+            AreaCell after = landingAfter.cell(i);
             BlockState block = decode(server, origin);
             if (!supported(block) || origin.blockEntityNbt() != null && origin.blockEntityNbt().contains("chronicle_book")) {
-                throw new IllegalStateException("Unsupported vessel block or managed lore at " + position(draft.source().bounds(), i).toShortString() + ".");
+                throw new IllegalStateException("Unsupported vessel block or managed lore at " + position(source.bounds(), i).toShortString() + ".");
             }
             if (!decode(server, before).isAir() || before.blockEntityNbt() != null
                     || block.isAir() && !before.equals(after)
@@ -183,7 +187,8 @@ final class VesselTransfer {
         if (!id.getNamespace().equals("minecraft") || !state.getFluidState().isEmpty()) return false;
         String path = id.getPath();
         return state.isAir() || state.isOf(Blocks.CHEST) || state.isOf(Blocks.BARREL) || state.isOf(Blocks.LECTERN)
-                || state.isOf(Blocks.STONE) || state.isOf(Blocks.GLASS) || state.isOf(Blocks.IRON_BLOCK) || path.endsWith("_planks")
+                || state.isOf(Blocks.CARTOGRAPHY_TABLE) || state.isOf(Blocks.STONE) || state.isOf(Blocks.GLASS)
+                || state.isOf(Blocks.IRON_BLOCK) || path.endsWith("_planks")
                 || path.endsWith("_log") || path.endsWith("_wood") || path.endsWith("_wool") || path.endsWith("_concrete");
     }
 

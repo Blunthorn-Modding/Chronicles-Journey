@@ -1,0 +1,64 @@
+package io.github.chronicle.journey;
+
+import com.google.gson.Gson;
+import java.util.List;
+import java.util.UUID;
+import net.fabricmc.fabric.api.networking.v1.PayloadTypeRegistry;
+import net.minecraft.network.RegistryByteBuf;
+import net.minecraft.network.codec.PacketCodec;
+import net.minecraft.network.packet.CustomPayload;
+import net.minecraft.util.Identifier;
+
+/** Journey's private editor and filtered crew chart transport. */
+final class JourneyUi {
+    private static final Gson JSON = new Gson();
+    private static final int MAX_VIEW = 768 * 1024;
+
+    private JourneyUi() {}
+
+    static void register() {
+        PayloadTypeRegistry.playC2S().register(Request.ID, Request.CODEC);
+        PayloadTypeRegistry.playS2C().register(View.ID, View.CODEC);
+    }
+
+    enum Action { SELECT, REFRESH, REVIEW, CONFIRM, BACK, SAVE }
+
+    record Request(Action action, UUID token, String value) implements CustomPayload {
+        static final Id<Request> ID = new Id<>(Identifier.of("chronicle_journey", "ui_request"));
+        static final PacketCodec<RegistryByteBuf, Request> CODEC = PacketCodec.ofStatic((buf, value) -> {
+            buf.writeEnumConstant(value.action);
+            buf.writeUuid(value.token);
+            buf.writeString(value.value, value.action == Action.SAVE ? JourneyConfig.MAX_BYTES : 129);
+        }, buf -> {
+            Action action = buf.readEnumConstant(Action.class);
+            return new Request(action, buf.readUuid(), buf.readString(action == Action.SAVE ? JourneyConfig.MAX_BYTES : 129));
+        });
+
+        @Override public Id<Request> getId() { return ID; }
+    }
+
+    record View(boolean editor, boolean open, String data) implements CustomPayload {
+        static final Id<View> ID = new Id<>(Identifier.of("chronicle_journey", "ui_view"));
+        static final PacketCodec<RegistryByteBuf, View> CODEC = PacketCodec.ofStatic((buf, value) -> {
+            buf.writeBoolean(value.editor);
+            buf.writeBoolean(value.open);
+            buf.writeString(value.data, MAX_VIEW);
+        }, buf -> new View(buf.readBoolean(), buf.readBoolean(), buf.readString(MAX_VIEW)));
+
+        static View chart(Chart state, boolean open) { return new View(false, open, JSON.toJson(state)); }
+        static View editor(Editor state, boolean open) { return new View(true, open, JSON.toJson(state)); }
+        Chart chart() { return JSON.fromJson(data, Chart.class); }
+        Editor editorState() { return JSON.fromJson(data, Editor.class); }
+        @Override public Id<View> getId() { return ID; }
+    }
+
+    record Chart(UUID token, String vessel, String dock, String selected, List<Node> nodes, List<Edge> edges,
+                 List<Supply> supplies, List<String> condition, List<String> aboard, List<String> ashore,
+                 String notice, boolean canReview, boolean reviewing) {}
+    record Node(String id, String label, int x, int y) {}
+    record Edge(String id, String from, String to, int distance) {}
+    record Supply(String item, int aboard, int cost) {}
+
+    record Editor(UUID token, String revision, String config, List<Site> sites, String notice, boolean editable) {}
+    record Site(String id, String dimension, long revision, boolean region) {}
+}

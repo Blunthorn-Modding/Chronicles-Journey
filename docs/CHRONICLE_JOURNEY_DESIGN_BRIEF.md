@@ -1,6 +1,6 @@
 # Chronicle Journey — Design Brief
 
-**Status:** Implementation underway. The dedicated-server pilot covers vessel inspection, paid transfers, passenger boarding and restart recovery on Multiworld. Required component checks protect departure. Core book Events unlock authored routes for the shared crew chart. Live binding relocation, the in-world navigation table and balancing remain open.
+**Status:** Implementation underway. The dedicated-server pilot covers vessel inspection, paid transfers, passenger boarding and restart recovery on Multiworld. Journey includes an in-game navigation table and organizer editor. Required component checks protect departure, and Core book Events unlock authored routes. Live binding relocation and campaign balancing remain open.
 
 **Purpose:** Design brief grounded in the existing Chronicle repository. The implementation sequence and Journey UI review are tracked in the [implementation plan](JOURNEY_IMPLEMENTATION_PLAN.md).
 

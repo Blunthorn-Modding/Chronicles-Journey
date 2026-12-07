@@ -4,19 +4,42 @@ First stage Core as described in the repository README. Build with `gradlew.bat 
 
 If the test server has several scenarios installed, use `{"schema":1,"scenarioId":"chronicle_journey:scenario"}` in `config/chronicle/scenario-selection.json`. Use a fresh Journey save. Chronicle records the chosen scenario in the save when it starts.
 
-Create landing Points using Core's Locations editor. Get each Point's ID, dimension and revision from the stopped save's `chronicle/authoring.json`. Copy the example below to `chronicle/journey.json` in the same save with the server stopped. Replace the illustrative dimension keys, Point IDs and revisions with those of your test map.
+## Set up an expedition in game
+
+Create each landing Point in Chronicle's Locations editor and mark the vessel in Regions. Operator editing mode and a non-active session are required to save Journey settings. In the Chronicle menu, open **Game setup → Journey expedition → Open expedition editor**.
+
+1. In **Islands**, assign each island a name and Core landing Point. Click the chart or enter its X and Y coordinates to place its marker.
+2. In **Routes**, add a directed passage and choose its origin, destination and distance. Add a separate route for the return. Select an item, quantity, unit and basis for each cost. An empty supplies list makes a route free. Add a book and Event to gate discovery when needed.
+3. In **Vessel**, choose its initial dock and Core Region. Enter the offsets of the onboard chests and barrels that hold supplies. Use **Readiness** to define any component blocks the ship needs to move.
+4. In **Rules**, choose whether crew may stay ashore and whether any traveler can confirm departure or a traveling operator must confirm. Save the expedition to apply the settings.
+
+**Coal fuel** can cost items or stacks per route distance unit. **Bread rations** can cost items or stacks per traveler aboard. For example, a distance of 3 at 4 coal per unit costs 12 coal, and 2 bread per traveler costs 6 bread for 3 travelers. A stack uses the configured item's own maximum stack size. Plain items from multiple stacks can add up to the exact cost. Map coordinates position the markers. Enter each passage's distance independently.
+
+## Use the navigation table
+
+Place a vanilla cartography table inside the registered vessel. Enrolled crew can open it with a normal right-click. Sneak-right-click to use its vanilla function. Select a known passage to see its distance, supplies, ship condition and boarding split. Choose **Review departure** and then **Confirm departure**. If the crew, cargo, ship or route changes during review, the screen asks for a fresh review. Crew can change the split by physically stepping aboard or ashore. Unavailable routes and a shortfall appear in the passage details.
+
+The table uses the [same dedicated-server passenger transfer pilot](#passenger-transfer-pilot) as the command workflow. Set up that runtime before testing a confirmed departure.
+
+## Configuration file reference
+
+The editor saves `world/chronicle/journey.json`. Schemas 1 through 4 still load. The first editor save converts them to schema 5, with chart positions assigned to legacy islands, a distance of 1 for legacy routes, and existing fixed item costs preserved. To edit the file directly, stop the server. Replace the illustrative dimension keys, Point IDs and revisions with those of your map.
 
 ```json
 {
-  "schema": 4,
+  "schema": 5,
   "destinations": [
-    {"id":"sky_dock","label":"Sky Dock","dimension":"minecraft:overworld","landingPoint":"dock_landing","pointRevision":1},
-    {"id":"verdant_isles","label":"Verdant Isles","dimension":"journey:verdant_isles","landingPoint":"isles_landing","pointRevision":2}
+    {"id":"sky_dock","label":"Sky Dock","dimension":"minecraft:overworld","landingPoint":"dock_landing","pointRevision":1,"x":200,"y":650},
+    {"id":"verdant_isles","label":"Verdant Isles","dimension":"journey:verdant_isles","landingPoint":"isles_landing","pointRevision":2,"x":750,"y":250}
   ],
   "routes": [
-    {"id":"to_isles","from":"sky_dock","to":"verdant_isles","costs":[{"item":"minecraft:coal","count":16}],
+    {"id":"to_isles","from":"sky_dock","to":"verdant_isles","distance":3,"costs":[
+      {"item":"minecraft:coal","count":4,"unit":"items","basis":"distance"},
+      {"item":"minecraft:bread","count":2,"unit":"items","basis":"traveler"}],
       "discovery":{"event":"journey:isles_chart_found","book":"journey:isles_chart"}},
-    {"id":"to_dock","from":"verdant_isles","to":"sky_dock","costs":[{"item":"minecraft:coal","count":12}],
+    {"id":"to_dock","from":"verdant_isles","to":"sky_dock","distance":3,"costs":[
+      {"item":"minecraft:coal","count":4,"unit":"items","basis":"distance"},
+      {"item":"minecraft:bread","count":2,"unit":"items","basis":"traveler"}],
       "discovery":{"event":"journey:isles_chart_found","book":"journey:isles_chart"}}
   ],
   "requiredComponents": [
@@ -26,17 +49,19 @@ Create landing Points using Core's Locations editor. Get each Point's ID, dimens
     ]}
   ],
   "vessel": {"name":"Wayfarer","initialDestination":"sky_dock","region":"hull","regionRevision":1,
-    "stores":[{"x":2,"y":0,"z":0},{"x":3,"y":0,"z":0}]}
+    "stores":[{"x":2,"y":0,"z":0},{"x":3,"y":0,"z":0}]},
+  "allowAshore": true,
+  "crewCanDepart": true
 }
 ```
 
-Open **Game setup → Journey expedition** as an operator after startup. It reports the configured route count, unknown cost items, world availability and landing Point validity. It checks the current Core Point revision each time the status is requested. Recheck a Point after moving it and update the Journey configuration on the next stopped edit. Fix parse errors using the server log. Routes are directional and each listed cost is a positive item count. An empty `costs` list defines a free route. Empty destination and route lists allow an initial setup with no routes.
+**Game setup → Journey expedition** reports configured routes, unknown cost items, world availability and landing Point validity. After moving a Point, reselect it in the editor to use its new revision. Fix configuration parse errors using the server log. Schema 5 supports map coordinates from 0 to 1000, distances from 1 to 1000, and a cost `basis` of `fixed`, `distance` or `traveler`. Empty destination and route lists with `"vessel": null` allow initial setup before a vessel is registered.
 
-Use `/chronicle journey inspect <route>` as an operator to check a registered vessel. With schema 1–3, append `<region>` in the route's source world. Quote IDs containing a colon. Journey translates the Region by the difference between the two landing Points, rounded down to their block positions. The check covers up to 4,096 cells, requires both footprints already loaded and clear of entities, and refuses blocks in the landing footprint. It reconstructs supported block entity data in memory at the new coordinates, including chests and lecterns. The vessel and cargo stay where they are. [Implementation plan](JOURNEY_IMPLEMENTATION_PLAN.md)
+Use `/chronicle journey inspect <route>` as an operator to check a registered vessel. If there is no registered vessel, append `<region>` in the route's source world. Quote IDs containing a colon. Journey translates the Region by the difference between the two landing Points, rounded down to their block positions. The check covers up to 4,096 cells, requires both footprints already loaded and clear of entities, and refuses blocks in the landing footprint. It reconstructs supported block entity data in memory at the new coordinates, including chests and lecterns. The vessel and cargo stay where they are. [Implementation plan](JOURNEY_IMPLEMENTATION_PLAN.md)
 
 ## Vessel registration and supplies
 
-Schema 4 registers the vessel at a configured destination in its initial Core Region. Enter the Region's current revision. On a save with completed older transfers, use a Region matching the last recorded footprint and select the destination where the ship is actually docked. Journey records the departure and arrival destination IDs with each move. Once moved, the journal supplies the current bounds, so you can prepare a return trip without creating another Region. Use a route whose origin is the ship's current destination.
+Schema 4 and later can register the vessel at a configured destination in its initial Core Region. On a save with completed older transfers, use a Region matching the last recorded footprint and select the destination where the ship is actually docked. Journey records the departure and arrival destination IDs with each move. Once moved, the journal supplies the current bounds, so you can prepare a return trip without creating another Region. Use a route whose origin is the ship's current destination.
 
 The `stores` list names up to 16 single chests or barrels by their block offsets from the Region's minimum corner. Paid passages count plain stacks of the required item types in these stores only. The quote shows what is aboard and what will remain. Journey debits stores in the order listed and slots in order within each store. Named, customized and unrelated items stay aboard.
 
@@ -46,7 +71,7 @@ For a registered ship use `/chronicle journey boarding`, `/chronicle journey pas
 
 Schema 3 lets routes bind to a Core Event and a managed book. In Books & Lore, prepare the clue book. In Events, create an enabled, once-per-campaign system Event with **Book found** or **Book opened** as its source and select that exact book. Enter the Event and book IDs in the route's `discovery` object. Arm the Event before the crew can encounter the clue. Use the same discovery on both directed edges if both would reveal a secret destination.
 
-Enrolled crew can run `/chronicle journey routes` to see their shared chart. A completed gameplay Event makes the route visible and available for departure. A manual Event run, a flag edit, a plain book or an editor preview leaves the route locked. Use editor preview for authoring checks. Manually running the Event consumes its once-per-campaign run.
+Enrolled crew see their shared chart at the navigation table or via `/chronicle journey routes`. A completed gameplay Event makes the route visible and available for departure. A manual Event run, a flag edit, a plain book or an editor preview leaves the route locked. Manually running the Event consumes its once-per-campaign run.
 
 Discovery carries across normal session changes and server restarts. An explicit Core reset of the Event removes its active completion and locks the route again. A committed transfer can still finish using its saved evidence.
 
@@ -58,7 +83,7 @@ Schema 2 and later support up to 16 required components with up to 64 blocks eac
 
 Inspection reports a missing or incorrect block for each damaged component. Preparing or confirming a departure checks the current pattern, including if someone breaks a block after preparation. Players can repair a component by replacing the required blocks. Changes elsewhere in the vessel still require the draft's block and cargo evidence to match at confirmation.
 
-An empty `requiredComponents` list leaves readiness unconfigured. Existing schema 1 saves retain that behavior automatically. To configure components in an existing save, stop the server, update `schema` to `3`, and add `requiredComponents`. Prepare a fresh draft after changing the configuration. Recovery of a committed passage uses the snapshots that were already approved.
+An empty `requiredComponents` list leaves readiness unconfigured. Use the **Readiness** tab to add components to an existing save. Resolve any prepared transfer before saving editor changes. Recovery of a committed passage uses the snapshots that were already approved.
 
 ## Transfer drafts
 
@@ -66,7 +91,7 @@ Operators can also prepare one durable draft. These commands work from the serve
 
 | Command | Result |
 | --- | --- |
-| `/chronicle journey transfer prepare <route> <region>` | Inspects both footprints and saves their evidence. Returns the draft ID. |
+| `/chronicle journey transfer prepare <route>` | Inspects both footprints and saves their evidence. Returns the draft ID. Append `<region>` when using an unregistered vessel. |
 | `/chronicle journey transfer status` | Shows the pending ID and route, including after a restart. |
 | `/chronicle journey transfer verify <id>` | Checks the configured route and both loaded footprints against the saved evidence. If cargo, the Region, the landing or the startup configuration changed, prepare a new draft after reviewing the difference. |
 | `/chronicle journey transfer discard <id>` | Clears exactly that draft so a new one can be prepared. |
@@ -77,18 +102,18 @@ Preparation records snapshots in `world/chronicle/journey-transfer.bin`. Treat t
 
 Use a disposable dedicated server with `-Dchronicle.journey.enableUnoccupiedTransfer=true`. The pilot requires a Journey-only instance with an inactive or paused session, Building Mode off, no players or saved player data, and no bound Core chests, map assignments or saved Areas. Use loaded, empty landing footprints and supported vanilla blocks such as planks, logs, stone, glass, iron blocks, plain chests, barrels and lecterns.
 
-1. Prepare a registered vessel with `/chronicle journey transfer prepare <route>`. For schema 1–3, append `<region>` and the absolute `x y z` of a single chest or barrel for a paid route. Review the quote before committing.
+1. Prepare a registered vessel with `/chronicle journey transfer prepare <route>`. For an unregistered vessel, append `<region>` and the absolute `x y z` of a single chest or barrel for a paid route. Review the quote before committing.
 2. From the server console run `chronicle journey transfer commit <id>` after reviewing the quote. The server checks the draft again, saves its commit stage, and keeps player connections out until the move is complete.
 3. Run `chronicle journey transfer resume <id>` to place and save the vessel at the destination with the quoted cost removed. The source stays in place under the hold until this save succeeds.
 4. Run `chronicle journey transfer resume <id>` again to verify the saved destination and clear the source. The command records the final location and releases the hold. After a restart, use `status` to find the same ID and checkpoint. A conflicting block or inventory stops recovery without guessing which version to keep.
 
-With schema 1–3, author a Region in the destination dimension matching the actual arrival footprint before preparing a return trip. A registered vessel uses the journal's last arrival footprint automatically.
+For an unregistered vessel, author a Region in the destination dimension matching the actual arrival footprint before preparing a return trip. A registered vessel uses the journal's last arrival footprint automatically.
 
 ## Passenger transfer pilot
 
 Use a disposable dedicated server with `-Dchronicle.journey.enablePassengerTransfer=true`. The same block and Core binding limits apply. Keep Building Mode off and both footprints loaded. The source Region must include the deck and the space the crew stands in. Travelers need clear standing room on solid deck blocks and enough space between them.
 
-1. Use `/chronicle journey boarding` to preview who travels and who stays ashore. With schema 1–3, append the vessel `<region>`. An offline crew member last saved aboard, unreadable player data or an unexpected occupant blocks departure. Crew who remain ashore keep their positions and campaign membership.
-2. Use `/chronicle journey passage prepare <route>` to record the roster, deck positions and cargo for that passage. For schema 1–3, append `<region>` and the fuel chest or barrel coordinates for a paid route. Hold the reviewed positions. If anyone changes the split or moves on deck, discard the draft and prepare a fresh one.
+1. Use `/chronicle journey boarding` to preview who travels and who stays ashore. For an unregistered vessel, append `<region>`. An offline crew member last saved aboard, unreadable player data or an unexpected occupant blocks departure. Crew who remain ashore keep their positions and campaign membership.
+2. Use `/chronicle journey passage prepare <route>` to record the roster, deck positions and cargo for that passage. For an unregistered vessel, append `<region>` and the fuel chest or barrel coordinates for a paid route. Hold the reviewed positions. If anyone changes the split or moves on deck, discard the draft and prepare a fresh one.
 3. Use `/chronicle journey passage confirm <id>` as an operator who is listed aboard, or from the server console. This approves leaving the listed crew ashore. The server saves the destination, moves the confirmed travelers to their translated deck positions and saves them there, then clears the source.
 4. If the operation is interrupted, check `/chronicle journey transfer status` and use `chronicle journey transfer resume <id>` from the server console. At `ARRIVING` the vessel has been saved at the destination and the source deck is still present. Confirmed travelers can reconnect at this checkpoint. A traveler still saved aboard at the source must reconnect before the checkpoint can finish. At `RETIRING` all traveler arrivals are saved, and the next resume clears the source and reopens normal admission. Keep using the same operation ID until the vessel is reported docked.

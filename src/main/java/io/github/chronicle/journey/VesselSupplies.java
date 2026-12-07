@@ -25,6 +25,36 @@ import net.minecraft.util.math.BlockPos;
 final class VesselSupplies {
     private VesselSupplies() {}
 
+    static Map<String, Integer> costs(JourneyConfig.Route route, PassengerManifest manifest) {
+        var costs = new LinkedHashMap<String, Integer>();
+        for (var supply : route.supplies()) {
+            if (manifest == null && supply.basis() == JourneyConfig.Basis.TRAVELER) {
+                throw new IllegalStateException("Use passenger passage for a per-traveler supply cost.");
+            }
+            var plain = plainItem(supply.item());
+            int travelers = manifest == null ? 0 : manifest.travelers().size();
+            costs.put(supply.item(), amount(supply, plain.getMaxCount(), route.distance(), travelers));
+        }
+        return costs;
+    }
+
+    static int amount(JourneyConfig.Cost supply, int stackSize, int distance, int travelers) {
+        int multiplier = switch (supply.basis()) {
+            case FIXED -> 1;
+            case DISTANCE -> distance;
+            case TRAVELER -> travelers;
+        };
+        long amount = (long) supply.count() * (supply.stacks() ? stackSize : 1) * multiplier;
+        if (amount > Integer.MAX_VALUE) throw new IllegalArgumentException("Supply cost is too large for " + supply.item() + ".");
+        return (int) amount;
+    }
+
+    static ItemStack plainItem(String id) {
+        var item = Registries.ITEM.get(Identifier.of(id));
+        if (item == Items.AIR) throw new IllegalArgumentException("Unknown cost item: " + id);
+        return new ItemStack(item);
+    }
+
     static int cell(AreaBounds bounds, BlockPos pos) {
         return offsetCell(bounds, new BlockPosition(pos.getX() - bounds.min().x(), pos.getY() - bounds.min().y(),
                 pos.getZ() - bounds.min().z()));
@@ -41,15 +71,20 @@ final class VesselSupplies {
     }
 
     static Quote quote(MinecraftServer server, VesselInspection.Result evidence, Map<String, Integer> costs, List<Integer> stores) {
+        var quote = preview(server, evidence, costs, stores);
+        String shortage = quote.shortage(stores.size());
+        if (shortage != null) throw new IllegalStateException(shortage);
+        return quote;
+    }
+
+    static Quote preview(MinecraftServer server, VesselInspection.Result evidence, Map<String, Integer> costs, List<Integer> stores) {
         if (costs.isEmpty()) return new Quote(evidence, List.of());
         if (stores.isEmpty()) throw new IllegalArgumentException("Specify a single chest or barrel on the vessel for the route cost.");
         AreaSnapshot arrival = evidence.landingAfter();
         var copies = stores.stream().map(index -> store(server, arrival, evidence.source().bounds(), index)).toList();
         var totals = new ArrayList<Total>();
         for (var cost : costs.entrySet()) {
-            var item = Registries.ITEM.get(Identifier.of(cost.getKey()));
-            if (item == Items.AIR) throw new IllegalArgumentException("Unknown cost item: " + cost.getKey());
-            ItemStack plain = new ItemStack(item);
+            ItemStack plain = plainItem(cost.getKey());
             int needed = cost.getValue();
             int aboard = 0;
             for (var copy : copies) {
@@ -64,10 +99,9 @@ final class VesselSupplies {
                     needed -= take;
                 }
             }
-            if (needed > 0) throw new IllegalStateException((stores.size() == 1 ? "The fuel container is short " : "The supply stores are short ")
-                    + needed + " " + cost.getKey() + ".");
             totals.add(new Total(cost.getKey(), aboard, cost.getValue()));
         }
+        if (totals.stream().anyMatch(total -> total.remaining() < 0)) return new Quote(evidence, totals);
         var entities = new LinkedHashMap<>(arrival.blockEntities());
         for (var copy : copies) {
             entities.put(copy.cell(), copy.entity().createNbtWithIdentifyingData(server.getRegistryManager()).toString());
@@ -101,6 +135,16 @@ final class VesselSupplies {
     }
     record Quote(VesselInspection.Result evidence, List<Total> totals) {
         Quote { totals = List.copyOf(totals); }
+
+        String shortage(int storeCount) {
+            for (var total : totals) {
+                if (total.remaining() < 0) {
+                    return (storeCount == 1 ? "The fuel container is short " : "The supply stores are short ")
+                            + -total.remaining() + " " + total.item() + ".";
+                }
+            }
+            return null;
+        }
     }
     private record Store(int cell, BlockEntity entity, Inventory inventory) {}
 }
