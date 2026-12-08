@@ -16,8 +16,12 @@ import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import net.minecraft.server.network.ServerPlayerEntity;
+import net.minecraft.block.AbstractSignBlock;
 import net.minecraft.block.BlockState;
 import net.minecraft.block.Blocks;
+import net.minecraft.block.HangingSignBlock;
+import net.minecraft.block.WallHangingSignBlock;
+import net.minecraft.block.WallSignBlock;
 import net.minecraft.block.entity.BlockEntity;
 import net.minecraft.block.entity.LootableContainerBlockEntity;
 import net.minecraft.nbt.NbtCompound;
@@ -30,6 +34,8 @@ import net.minecraft.server.world.ServerWorld;
 import net.minecraft.util.Identifier;
 import net.minecraft.util.math.BlockPos;
 import net.minecraft.util.math.Box;
+import net.minecraft.util.math.Direction;
+import net.minecraft.util.math.Vec3d;
 
 /** Read-only inspection of a translation between two already loaded vessel footprints. */
 final class VesselInspection {
@@ -61,6 +67,7 @@ final class VesselInspection {
         var afterCells = new ArrayList<AreaCell>(target.cells());
         BlockPos sourceMin = position(source.min());
         BlockPos targetMin = position(target.min());
+        Box hull = box(source);
         var airStates = new LinkedHashMap<BlockState, AreaCell>();
         int blocks = 0;
         int blockEntities = 0;
@@ -86,6 +93,9 @@ final class VesselInspection {
                     if (!state.getFluidState().isEmpty()) {
                         throw new IllegalStateException("Vessel contains fluid or a waterlogged block at " + origin.toShortString() + ".");
                     }
+                    if (state.getBlock() instanceof AbstractSignBlock && !hasOnboardSignSupport(sourceWorld, hull, origin, state)) {
+                        throw new IllegalStateException("Sign at " + origin.toShortString() + " needs a valid mount inside the vessel Region.");
+                    }
                     AreaCell sourceCell = captureCell(server, sourceWorld, source, origin, state);
                     sourceCells.add(sourceCell);
                     var data = readBlockEntity(sourceCell, origin);
@@ -104,6 +114,31 @@ final class VesselInspection {
         }
         if (blocks == 0) throw new IllegalStateException("Vessel Region contains no blocks.");
         return new Result(snapshot(source, sourceCells), snapshot(target, beforeCells), snapshot(target, afterCells), blocks, blockEntities);
+    }
+
+    private static boolean hasOnboardSignSupport(ServerWorld world, Box hull, BlockPos pos, BlockState state) {
+        return switch (state.getBlock()) {
+            case WallHangingSignBlock sign -> {
+                var side = state.get(WallHangingSignBlock.FACING).rotateYClockwise();
+                yield hasWallHangingSignAnchor(world, hull, pos, state, sign, side)
+                        || hasWallHangingSignAnchor(world, hull, pos, state, sign, side.getOpposite());
+            }
+            case WallSignBlock ignored -> hull.contains(Vec3d.ofCenter(pos.offset(state.get(WallSignBlock.FACING).getOpposite())))
+                    && state.canPlaceAt(world, pos);
+            case HangingSignBlock ignored -> hull.contains(Vec3d.ofCenter(pos.up())) && state.canPlaceAt(world, pos);
+            default -> hull.contains(Vec3d.ofCenter(pos.down())) && state.canPlaceAt(world, pos);
+        };
+    }
+
+    private static boolean hasWallHangingSignAnchor(ServerWorld world, Box hull, BlockPos pos, BlockState state,
+                                                     WallHangingSignBlock sign, Direction towardMount) {
+        // A chain of hanging signs needs a mount at one end. Signs alone can satisfy their neighbor checks.
+        Direction face = towardMount.getOpposite();
+        for (BlockPos mount = pos.offset(towardMount); hull.contains(Vec3d.ofCenter(mount)); mount = mount.offset(towardMount)) {
+            if (!sign.canAttachTo(world, state, mount, face)) return false;
+            if (!(world.getBlockState(mount).getBlock() instanceof WallHangingSignBlock)) return true;
+        }
+        return false;
     }
 
     private static AreaSnapshot snapshot(AreaBounds bounds, List<AreaCell> cells) {

@@ -72,6 +72,8 @@ Use `/chronicle journey inspect <route>` as an operator to check a registered ve
 
 Schema 4 and later can register the vessel at a configured destination in its initial Core Region. On a save with completed older transfers, use a Region matching the last recorded footprint and select the destination where the ship is actually docked. Journey records the departure and arrival destination IDs with each move. Once moved, the journal supplies the current bounds, so you can prepare a return trip without creating another Region. Use a route whose origin is the ship's current destination.
 
+Vanilla standing, wall and hanging signs travel with the ship, including both faces, color, glow and wax. Include the deck, wall or ceiling holding the sign in the vessel Region. A wall-hanging sign chain needs a mount at one end inside the same Region.
+
 The ship supports up to 16 single chests or barrels as supply stores. Journey follows attached Core **Block** sites to the ship's current dock and retains the legacy `stores` offsets in existing saves. Keep Core-managed loot chests outside the departure and landing footprints. Their refill and collection history is tied to world coordinates. Paid passages count plain stacks in the registered stores. Journey reserves exact item costs first, then draws pooled food from the remaining inventory in store and slot order. The quote shows what is aboard, what will remain, and the whole food items spent. A final food item can supply more saturation than needed. Named, customized and unrelated items stay aboard.
 
 For a registered ship use `/chronicle journey boarding`, `/chronicle journey passage prepare <route>`, or `/chronicle journey transfer prepare <route>` from the appropriate pilot. These commands use the registered footprint and stores. The chart also shows the current dock.
@@ -115,7 +117,7 @@ Preparation records snapshots in `world/chronicle/journey-transfer.bin`. Treat t
 
 ## Unoccupied transfer pilot
 
-Use a disposable dedicated server with `-Dchronicle.journey.enableUnoccupiedTransfer=true`. The pilot requires a Journey-only instance with an inactive or paused session, Building Mode off, no players or saved player data, no Core-managed loot chests in either footprint, and no map assignments or saved Areas. Use loaded, empty landing footprints and supported vanilla blocks such as planks, logs, stone, glass, iron blocks, plain chests, barrels and lecterns.
+Use a disposable dedicated server with `-Dchronicle.journey.enableUnoccupiedTransfer=true`. The pilot requires a Journey-only instance with an inactive or paused session, Building Mode off, no players or saved player data, no Core-managed loot chests in either footprint, and no map assignments or saved Areas. Use loaded, empty landing footprints and supported vanilla blocks such as planks, logs, stone, glass, iron blocks, plain chests, barrels, lecterns and signs with onboard mounts.
 
 1. Prepare a registered vessel with `/chronicle journey transfer prepare <route>`. For an unregistered vessel, append `<region>` and the absolute `x y z` of a single chest or barrel for a paid route. Review the quote before committing.
 2. From the server console run `chronicle journey transfer commit <id>` after reviewing the quote. The server checks the draft again, saves its commit stage, and keeps player connections out until the move is complete.

@@ -20,6 +20,7 @@ import java.nio.file.Files;
 import java.util.Set;
 import java.util.UUID;
 import net.fabricmc.loader.api.FabricLoader;
+import net.minecraft.block.AbstractSignBlock;
 import net.minecraft.block.Block;
 import net.minecraft.block.BlockState;
 import net.minecraft.block.Blocks;
@@ -126,7 +127,10 @@ final class VesselTransfer {
             AreaCell before = landingBefore.cell(i);
             AreaCell after = landingAfter.cell(i);
             BlockState block = decode(server, origin);
-            if (!supported(block) || origin.blockEntityNbt() != null && origin.blockEntityNbt().contains("chronicle_book")) {
+            // Signs have no cargo slots. Their text can contain the same words as a managed-book marker.
+            boolean managedCargo = !(block.getBlock() instanceof AbstractSignBlock)
+                    && origin.blockEntityNbt() != null && origin.blockEntityNbt().contains("chronicle_book");
+            if (!supported(block) || managedCargo) {
                 throw new IllegalStateException("Unsupported vessel block or managed lore at " + position(source.bounds(), i).toShortString() + ".");
             }
             if (!decode(server, before).isAir() || before.blockEntityNbt() != null
@@ -214,6 +218,7 @@ final class VesselTransfer {
         if (!id.getNamespace().equals("minecraft") || !state.getFluidState().isEmpty()) return false;
         String path = id.getPath();
         return state.isAir() || state.isOf(Blocks.CHEST) || state.isOf(Blocks.BARREL) || state.isOf(Blocks.LECTERN)
+                || state.getBlock() instanceof AbstractSignBlock
                 || state.isOf(Blocks.CARTOGRAPHY_TABLE) || state.isOf(Blocks.STONE) || state.isOf(Blocks.GLASS)
                 || state.isOf(Blocks.IRON_BLOCK) || path.endsWith("_planks")
                 || path.endsWith("_log") || path.endsWith("_wood") || path.endsWith("_wool") || path.endsWith("_concrete");

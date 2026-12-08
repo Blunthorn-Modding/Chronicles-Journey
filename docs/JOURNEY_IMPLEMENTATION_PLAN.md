@@ -53,7 +53,9 @@ A registered-vessel fixture verified a paid round trip using two stores, rejecti
 3. Use a staged forward operation. Save and verify the destination with post-debit cargo under reservation. Save source retirement without drops. Checkpoint player moves and binding updates against the same immutable intent. Then publish the new canonical location and travel receipt, deliver committed Events and release the hold. Exact stage ordering is conditional on the native save and reservation proof. Prove each world and player save separately.
 4. On restart compare observed state with pinned before/after evidence and finish the same operation only when the evidence agrees. An unrecognized result keeps the hold and identifies the failing footprint, inventory, player or binding for operator review. A failed preflight leaves both worlds and inventories untouched. A committed transfer never recharges, regenerates cargo or resets the session.
 
-Keep the initial supported-state list explicit. The pilot covers ordinary chests and lecterns. Furnaces, managed lore, transient state, cross-boundary structures and modded blocks each require their own relocation proof. The first passenger fixture should include a disconnect and a failed destination save. Confirm orientation changes, ship expansion and maximum footprint separately.
+Keep the supported-state list explicit. The pilot covers ordinary chests, lecterns and vanilla signs with onboard mounts. Furnaces, managed lore, transient state, cross-boundary structures and modded blocks each require their own relocation proof. The first passenger fixture should include a disconnect and a failed destination save. Confirm orientation changes, ship expansion and maximum footprint separately.
+
+A dedicated Multiworld fixture transferred standing, wall, ceiling-hanging and chained wall-hanging signs using the existing Core block-entity capture and Journey journal. A sign mounted on the dock blocked preparation. After restarting at `RETIRING`, both faces, color, glow, wax and orientation survived the return. The missing deck block stayed missing, and each passage used the quoted coal once.
 
 ## Crew departure policy
 
