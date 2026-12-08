@@ -1,5 +1,6 @@
 package io.github.chronicle.journey;
 
+import io.github.chronicle.core.play.EventConfiguration;
 import io.github.chronicle.core.play.EventExecution;
 import io.github.chronicle.core.play.EventOccurrencePolicy;
 import io.github.chronicle.core.play.PlayState;
@@ -21,10 +22,13 @@ final class RouteDiscovery {
         if (execution == null || execution.phase() != EventExecution.Phase.COMPLETE
                 || execution.source() != PlayState.DeliverySource.SYSTEM || execution.actor() == null) return false;
         var config = execution.configuration();
+        return isBookEvent(config) && config.source().target().equals(discovery.book());
+    }
+
+    static boolean isBookEvent(EventConfiguration config) {
         var source = config.source();
         return config.occurrencePolicy() == EventOccurrencePolicy.ONCE
                 && config.mode() == PlayState.Mode.SYSTEM
-                && (source.type().equals("chronicle_core:book_found") || source.type().equals("chronicle_core:book_opened"))
-                && source.target().equals(discovery.book());
+                && (source.type().equals("chronicle_core:book_found") || source.type().equals("chronicle_core:book_opened"));
     }
 }

@@ -9,8 +9,8 @@ If the test server has several scenarios installed, use `{"schema":1,"scenarioId
 Create each landing Point in Chronicle's Locations editor. Use **Regions** to mark the hull, deck and the space the crew stands in. Operator editing mode and a non-active session are required to save Journey settings. In the Chronicle menu, open **Game setup → Journey expedition → Open expedition editor**.
 
 1. In **Islands**, add or select an island in the left list. Give it a name and choose its Core landing Point. Click the chart or enter its X and Y coordinates to place its marker.
-2. In **Routes**, add or select a route in the left list. Choose its origin, destination and distance. Add a separate route for the return. Use **Add fuel cost**, **Add food cost** or **Add item cost** and choose **Items** or **Stacks** and a scaling rule. A route with no costs is free. Add a book and Event to gate discovery when needed.
-3. In **Vessel**, register the ship and choose its initial dock and hull Region. In Core's Locations editor, mark each supply chest or barrel with a **Block** site, then choose it with **Add supply chest**. For an engine, mark the whole assembly with a Core Region and select it for a component in **Readiness**. Saving captures the blocks in that Region.
+2. In **Routes**, add or select a route by its destination in the left list. Set its origin, destination and distance under **Route**. Add a separate route for the return. In **Costs**, use **Add cost** to choose Fuel, Food or Other item, then select existing costs on the left and edit them on the right. A route with no costs is free. In **Discovery**, choose **Always visible** or select a Core Event to reveal the passage.
+3. In **Vessel**, register the ship and choose its initial dock and hull Region. In Core's Locations editor, mark each supply chest or barrel with a **Block** site, then choose it with **Add supply chest**. **Add respawn Point** is directly below it. For an engine, mark the whole assembly with a Core Region and select it for a component in **Readiness**. Saving captures the blocks in that Region.
 4. In **Rules**, choose whether crew may stay ashore, who can confirm departure, and whether ship respawns are enabled. Save the expedition to apply the settings.
 
 The left lists support scrolling. Use Core Locations and Regions to mark any new ship fixtures where the ship is currently docked.
@@ -21,9 +21,11 @@ For exact item costs, **Stacks** uses that item's own stack size. For pooled foo
 
 ## Use the navigation table
 
-Place a vanilla cartography table inside the registered vessel. Enrolled crew can open it with a normal right-click. Sneak-right-click to use its vanilla function. Select a known passage to see its distance, supplies, ship condition and boarding split. The supply table lists **Aboard**, **Cost** and **After** for each supply. A negative **After** value shows a shortfall. Choose **Review departure** and then **Confirm departure**. If the crew, cargo, ship or route changes during review, the screen asks for a fresh review. Crew can change the split by physically stepping aboard or ashore.
+Place a vanilla cartography table inside the registered vessel. Enrolled crew can open it with a normal right-click. Sneak-right-click to use its vanilla function. Select a known passage to see its distance, supplies, ship condition and boarding split. Boarding uses public Character Card names and falls back to Minecraft account names when available. The supply table lists **Aboard**, **Cost** and **After** for each supply. A negative **After** value shows a shortfall. Choose **Review departure** and then **Confirm departure**. If the crew, cargo, ship or route changes during review, the screen asks for a fresh review. Crew can change the split by physically stepping aboard or ashore.
 
-Opening a singleplayer world to LAN or through e4mc lets both players preview passages. To confirm a crossing, launch a separate Fabric Minecraft server with the Journey instance and pass `-Dchronicle.journey.enablePassengerTransfer=true` to Java before `-jar`. Connect both clients to that server. Multiworld and iCommon provide the additional destination worlds for the [passenger transfer pilot](#passenger-transfer-pilot).
+Opening a singleplayer save to LAN or through e4mc lets both players preview passages on Minecraft's integrated server. Confirmed crossings use Journey's [dedicated-server passenger transfer pilot](#passenger-transfer-pilot). The pilot saves the destination, passenger positions and source retirement as separate recovery checkpoints. Launch a standard Fabric server with Java 21 and pass `-Dchronicle.journey.enablePassengerTransfer=true` before `-jar`. The process can run on the same PC as the host's game, and both players join it from Multiplayer. Multiworld and iCommon provide the additional destination worlds.
+
+The Host review pack contains `Journey Review Server\Start-Journey-Server.cmd`. It launches a separate copy of the demo save with the flag already set. Use Singleplayer for the preview copy and Multiplayer for the dedicated copy. Each keeps its own edits and journey progress.
 
 ## Configuration file reference
 
@@ -76,7 +78,7 @@ For a registered ship use `/chronicle journey boarding`, `/chronicle journey pas
 
 ## Route discovery
 
-Schema 3 lets routes bind to a Core Event and a managed book. In Books & Lore, prepare the clue book. In Events, create an enabled, once-per-campaign system Event with **Book found** or **Book opened** as its source and select that exact book. Enter the Event and book IDs in the route's `discovery` object. Arm the Event before the crew can encounter the clue. Use the same discovery on both directed edges if both would reveal a secret destination.
+In **Books & Lore**, prepare the managed clue book. In Core's **Events**, create an enabled, once-per-campaign system Event with **Book found** or **Book opened** as its source and choose that book. Then select the Event in the Journey route's **Discovery** tab. The editor pairs the Event with its book. Arm the Event before the crew can encounter the clue. Select the same Event on both directions if either direction would reveal a secret destination. The file format stores the pair in the route's `discovery` object.
 
 Enrolled crew see their shared chart at the navigation table or via `/chronicle journey routes`. A completed gameplay Event makes the route visible and available for departure. A manual Event run, a flag edit, a plain book or an editor preview leaves the route locked. Manually running the Event consumes its once-per-campaign run.
 

@@ -3,6 +3,8 @@ package io.github.chronicle.journey;
 import io.github.chronicle.core.areas.AreaBounds;
 import io.github.chronicle.core.authoring.AuthoringSite;
 import io.github.chronicle.core.server.AuthoringRuntime;
+import io.github.chronicle.core.server.BookRuntime;
+import io.github.chronicle.core.server.EventRuntime;
 import io.github.chronicle.core.server.GameSetupTools;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -68,7 +70,8 @@ final class JourneyExpeditionEditor {
             view = view(server, state.token(), saved, "Expedition saved.");
             EDITORS.put(player.networkHandler, view);
         } catch (IllegalArgumentException | IllegalStateException | IOException failure) {
-            view = new JourneyUi.Editor(state.token(), state.revision(), state.config(), state.sites(), JourneyNavigation.message(failure), true);
+            view = new JourneyUi.Editor(state.token(), state.revision(), state.config(), state.sites(), JourneyNavigation.message(failure), true,
+                    state.discoveryChoices());
         }
         ServerPlayNetworking.send(player, JourneyUi.View.editor(view, false));
     }
@@ -121,7 +124,26 @@ final class JourneyExpeditionEditor {
                     case AuthoringSite.Region ignored -> JourneyUi.SiteKind.REGION;
                     case AuthoringSite.Anchor ignored -> JourneyUi.SiteKind.CONTAINER;
                 })).toList();
-        return new JourneyUi.Editor(token, setup.configHash(), new String(config.encode(), StandardCharsets.UTF_8), sites, notice, true);
+        return new JourneyUi.Editor(token, setup.configHash(), new String(config.encode(), StandardCharsets.UTF_8), sites, notice, true,
+                discoveryChoices(server));
+    }
+
+    private static List<JourneyUi.DiscoveryChoice> discoveryChoices(MinecraftServer server) {
+        try {
+            var books = BookRuntime.books(server);
+            return EventRuntime.configurations(server).values().stream()
+                    .filter(event -> event.enabled() && RouteDiscovery.isBookEvent(event)
+                            && event.definition().id().length() <= 128 && event.source().target().length() <= 128
+                            && books.containsKey(event.source().target()))
+                    .sorted(Comparator.comparing(event -> event.definition().label(), String.CASE_INSENSITIVE_ORDER))
+                    .map(event -> {
+                        var book = books.get(event.source().target());
+                        return new JourneyUi.DiscoveryChoice(event.definition().id(), event.definition().label(), book.id(), book.title(),
+                                event.source().type().equals("chronicle_core:book_opened"));
+                    }).toList();
+        } catch (IllegalStateException unavailable) {
+            return List.of();
+        }
     }
 
     private static void requireEditing(ServerCommandSource source) {

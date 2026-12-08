@@ -27,6 +27,7 @@ record JourneyConfig(Map<String, Destination> destinations, List<Route> routes, 
     static final String FOOD_POOL = "#c:foods";
     private static final int MAX_DESTINATIONS = 24;
     private static final int MAX_ROUTES = 128;
+    static final int MAX_ROUTE_COSTS = 16;
 
     JourneyConfig {
         destinations = Collections.unmodifiableMap(new LinkedHashMap<>(destinations));
@@ -217,7 +218,7 @@ record JourneyConfig(Map<String, Destination> destinations, List<Route> routes, 
     private static List<Cost> costs(JsonObject row, int schema) {
         boolean editor = schema >= 5;
         var costs = new ArrayList<Cost>(); var items = new HashSet<String>();
-        for (JsonElement cost : array(row, "costs", 16)) {
+        for (JsonElement cost : array(row, "costs", MAX_ROUTE_COSTS)) {
             JsonObject item = editor ? object(cost, "route cost", "item", "count", "unit", "basis") : object(cost, "route cost", "item", "count");
             String itemId = costItem(item, schema);
             int count = (int) integer(item.get("count"), "count", 1, 65_536);

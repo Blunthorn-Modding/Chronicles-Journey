@@ -5,6 +5,7 @@ import io.github.chronicle.core.areas.AreaSnapshot;
 import io.github.chronicle.core.areas.AreaSnapshotCodec;
 import io.github.chronicle.core.server.Departures;
 import io.github.chronicle.core.server.PlayRuntime;
+import io.github.chronicle.core.server.Profiles;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -202,8 +203,8 @@ final class JourneyNavigation {
         try {
             var roster = CrewBoarding.review(server, dock.bounds());
             for (var entry : roster) {
-                if (entry.position() == CrewBoarding.Position.ABOARD) aboard.add(entry.label());
-                if (entry.position() == CrewBoarding.Position.ASHORE) ashore.add(entry.label());
+                if (entry.position() == CrewBoarding.Position.ABOARD) aboard.add(boardingName(server, entry));
+                if (entry.position() == CrewBoarding.Position.ASHORE) ashore.add(boardingName(server, entry));
             }
             if (route == null) throw new IllegalStateException("No known passage leaves this dock.");
             var bounds = dock.sourceFor(route);
@@ -229,6 +230,19 @@ final class JourneyNavigation {
             problem = message(failure);
         }
         return new Preview(aboard, ashore, condition, manifest, quote, stores, problem);
+    }
+
+    private static String boardingName(MinecraftServer server, CrewBoarding.Entry entry) {
+        var player = server.getPlayerManager().getPlayer(entry.id());
+        if (player != null) return Profiles.displayName(player, player.getName()).getString();
+        String fallback = server.getApiServices().nameToIdCache().getByUuid(entry.id())
+                .map(profile -> profile.name()).orElse(entry.label());
+        try {
+            var card = Profiles.publicCard(server, entry.id(), entry.id().toString());
+            return card.revision() == 0 ? fallback : card.name();
+        } catch (IOException | IllegalStateException unavailable) {
+            return fallback;
+        }
     }
 
     static String message(Exception failure) {

@@ -60,7 +60,18 @@ final class JourneyUi {
     record Supply(String item, long aboard, long cost, long remaining, List<Debit> food) {}
     record Debit(String item, int count) {}
 
-    record Editor(UUID token, String revision, String config, List<Site> sites, String notice, boolean editable) {}
+    record Editor(UUID token, String revision, String config, List<Site> sites, String notice, boolean editable,
+                  List<DiscoveryChoice> discoveryChoices) {
+        Editor {
+            discoveryChoices = discoveryChoices == null ? List.of() : List.copyOf(discoveryChoices);
+        }
+
+        Editor(UUID token, String revision, String config, List<Site> sites, String notice, boolean editable) {
+            this(token, revision, config, sites, notice, editable, List.of());
+        }
+    }
+
+    record DiscoveryChoice(String event, String eventLabel, String book, String bookLabel, boolean onOpening) {}
     enum SiteKind { POINT, REGION, CONTAINER }
     record Site(String id, String dimension, long revision, SiteKind kind) {}
 }
