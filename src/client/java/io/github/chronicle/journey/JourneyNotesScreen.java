@@ -37,7 +37,10 @@ final class JourneyNotesScreen extends Screen {
             int index = offset + row;
             Entry entry = entries.get(index);
             String title = entry.note().title();
-            var item = button(textRenderer.trimToWidth(title, sidebar - 8), left + 10, top + 36 + row * ROW, sidebar, () -> {
+            int labelWidth = sidebar - 8;
+            String label = textRenderer.getWidth(title) <= labelWidth
+                    ? title : textRenderer.trimToWidth(title, labelWidth - textRenderer.getWidth("…")) + "…";
+            var item = button(label, left + 10, top + 36 + row * ROW, sidebar, () -> {
                 selected = index;
                 clearAndInit();
             });
@@ -51,7 +54,9 @@ final class JourneyNotesScreen extends Screen {
             int detailWidth = left + panelWidth() - x - 10;
             int bodyY = kindY(entry, detailWidth) + 10;
             addDrawableChild(new ScrollableTextWidget(x - 4, bodyY, detailWidth + 4, Math.max(12, bottom - bodyY - 5),
-                    Text.literal(entry.note().text()), textRenderer).textColor(PAPER));
+                    Text.literal(entry.note().text()), textRenderer) {
+                @Override protected void drawBox(DrawContext context) {}
+            }.textColor(PAPER));
         }
         if (maximum > 0) {
             button("Up", left + 10, bottom, sidebar / 2 - 2, () -> scroll(-rows)).active = offset > 0;
