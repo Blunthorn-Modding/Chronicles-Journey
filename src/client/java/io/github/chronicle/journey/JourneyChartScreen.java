@@ -63,6 +63,8 @@ final class JourneyChartScreen extends Screen {
         int detailsLeft = panelLeft + (compact ? 0 : chartWidth);
         int detailsWidth = compact ? panelWidth : panelWidth - chartWidth;
 
+        button("Notes", width / 2 - 30, panelTop() + (header - 20) / 2, 60,
+                () -> { if (!pending) client.setScreen(new JourneyNotesScreen(this, state.nodes())); }).active = !pending;
         if (compact) {
             button("Chart", panelLeft + 8, bodyTop + 4, 62, () -> { chartTab = true; clearAndInit(); });
             button("Passage", panelLeft + 74, bodyTop + 4, 72, () -> { chartTab = false; clearAndInit(); });
@@ -175,9 +177,9 @@ final class JourneyChartScreen extends Screen {
         border(context, left, top, panelWidth, header + bodyHeight + tabsHeight, 0xff64716a);
         int titleY = top + (compact() ? 12 : 17);
         context.drawTextWithShadow(textRenderer, title, left + 16, titleY, PAPER);
-        String ship = state.vessel() + " - " + state.dock();
-        context.drawTextWithShadow(textRenderer, Text.literal(textRenderer.trimToWidth(ship, Math.max(1, panelWidth / 3))),
-                left + panelWidth - 16 - textRenderer.getWidth(textRenderer.trimToWidth(ship, Math.max(1, panelWidth / 3))), titleY, MUTED);
+        String ship = state.vessel() + (state.dock().isBlank() ? "" : " - " + nodeLabel(state.dock()));
+        String dockLabel = textRenderer.trimToWidth(ship, Math.max(1, panelWidth / 2 - 54));
+        context.drawTextWithShadow(textRenderer, dockLabel, left + panelWidth - 16 - textRenderer.getWidth(dockLabel), titleY, MUTED);
         context.fill(left, top + header - 1, left + panelWidth, top + header, 0xff34474a);
 
         if (compact()) {

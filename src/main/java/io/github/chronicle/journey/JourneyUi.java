@@ -24,7 +24,7 @@ final class JourneyUi {
     enum Action { SELECT, REFRESH, REVIEW, CONFIRM, BACK, SAVE }
 
     record Request(Action action, UUID token, String value) implements CustomPayload {
-        static final Id<Request> ID = new Id<>(Identifier.of("chronicle_journey", "ui_request_v3"));
+        static final Id<Request> ID = new Id<>(Identifier.of("chronicle_journey", "ui_request_v4"));
         static final PacketCodec<RegistryByteBuf, Request> CODEC = PacketCodec.ofStatic((buf, value) -> {
             buf.writeEnumConstant(value.action);
             buf.writeUuid(value.token);
@@ -38,7 +38,7 @@ final class JourneyUi {
     }
 
     record View(boolean editor, boolean open, String data) implements CustomPayload {
-        static final Id<View> ID = new Id<>(Identifier.of("chronicle_journey", "ui_view_v3"));
+        static final Id<View> ID = new Id<>(Identifier.of("chronicle_journey", "ui_view_v4"));
         static final PacketCodec<RegistryByteBuf, View> CODEC = PacketCodec.ofStatic((buf, value) -> {
             buf.writeBoolean(value.editor);
             buf.writeBoolean(value.open);
@@ -55,7 +55,10 @@ final class JourneyUi {
     record Chart(UUID token, String vessel, String dock, String selected, List<Node> nodes, List<Edge> edges,
                  List<Supply> supplies, List<String> condition, List<String> aboard, List<String> ashore,
                  String notice, boolean canReview, boolean reviewing) {}
-    record Node(String id, String label, int x, int y) {}
+    record Node(String id, String label, int x, int y, List<ChartNote> notes) {
+        Node { notes = List.copyOf(notes); }
+    }
+    record ChartNote(String kind, String title, String text) {}
     record Edge(String id, String from, String to, int distance) {}
     record Supply(String item, long aboard, long cost, long remaining, List<Debit> food) {}
     record Debit(String item, int count) {}

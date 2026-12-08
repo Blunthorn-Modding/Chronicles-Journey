@@ -69,7 +69,7 @@ A disposable Multiworld run with two matching Fabric clients verified that a cha
 
 ## Route discovery
 
-The first discovery source is a managed Core book. Each gated edge pins both the Event ID and the book ID. A once-per-campaign Event must have completed through its configured Book found or Book opened source. Journey consults that evidence for the shared crew chart, route suggestions, preparation and confirmation. Core persists the Event across sessions and restarts. An explicit Event reset removes that evidence. The player-facing navigation table and destination intelligence remain later work. [Route discovery setup](SETUP.md#route-discovery)
+The first discovery source is a managed Core book. Each gated edge pins both the Event ID and the book ID. A once-per-campaign Event must have completed through its configured Book found or Book opened source. Journey consults that evidence for the shared crew chart, route suggestions, preparation and confirmation. Core persists the Event across sessions and restarts. An explicit Event reset removes that evidence. Schema 9 adds destination notes with their own Event and book pairs and migrates earlier saves with an empty list. The chart sends a note's category, title and text once its clue is earned and its destination is visible. [Route discovery setup](SETUP.md#route-discovery) [Destination notes](SETUP.md#destination-notes)
 
 A two-client Multiworld fixture confirmed that opening the configured managed book revealed the route to a non-operator crew member. The preset flag left it locked. The crew could still view and use the route after a restart and at the start of the next session. An unrelated gated route stayed hidden.
 

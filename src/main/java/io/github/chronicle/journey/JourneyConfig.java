@@ -28,6 +28,9 @@ record JourneyConfig(Map<String, Destination> destinations, List<Route> routes, 
     private static final int MAX_DESTINATIONS = 24;
     private static final int MAX_ROUTES = 128;
     static final int MAX_ROUTE_COSTS = 16;
+    static final int MAX_DESTINATION_NOTES = 8;
+    static final int MAX_NOTE_TITLE = 48;
+    static final int MAX_NOTE_TEXT = 240;
 
     JourneyConfig {
         destinations = Collections.unmodifiableMap(new LinkedHashMap<>(destinations));
@@ -44,9 +47,32 @@ record JourneyConfig(Map<String, Destination> destinations, List<Route> routes, 
         this(destinations, routes, requiredComponents, vessel, allowAshore, crewCanDepart, false);
     }
 
-    record Destination(String id, String label, String dimension, String landingPoint, long pointRevision, int x, int y) {
+    record Destination(String id, String label, String dimension, String landingPoint, long pointRevision,
+                       int x, int y, List<Note> notes) {
+        Destination { notes = List.copyOf(notes); }
+
+        Destination(String id, String label, String dimension, String landingPoint, long pointRevision, int x, int y) {
+            this(id, label, dimension, landingPoint, pointRevision, x, y, List.of());
+        }
+
         Destination(String id, String label, String dimension, String landingPoint, long pointRevision) {
             this(id, label, dimension, landingPoint, pointRevision, 500, 500);
+        }
+    }
+
+    record Note(NoteKind kind, String title, String text, Discovery discovery) {}
+
+    enum NoteKind {
+        HISTORICAL_RECORD("historical_record", "Historical record"),
+        RUMOUR("rumour", "Rumour"),
+        LEARNED_FACT("learned_fact", "Learned fact");
+
+        final String key;
+        final String label;
+
+        NoteKind(String key, String label) {
+            this.key = key;
+            this.label = label;
         }
     }
 
@@ -97,26 +123,28 @@ record JourneyConfig(Map<String, Destination> destinations, List<Route> routes, 
         try { text = StandardCharsets.UTF_8.newDecoder().decode(ByteBuffer.wrap(bytes)).toString(); }
         catch (CharacterCodingException badEncoding) { throw new IllegalArgumentException("Journey configuration must be UTF-8.", badEncoding); }
         JsonObject json = BookConfig.strictObject(text);
-        int schema = (int) integer(json.get("schema"), "schema", 1, 8);
+        int schema = (int) integer(json.get("schema"), "schema", 1, 9);
         boolean editor = schema >= 5;
         JsonObject root = switch (schema) {
             case 1 -> object(json, "configuration", "schema", "destinations", "routes");
             case 4 -> object(json, "configuration", "schema", "destinations", "routes", "requiredComponents", "vessel");
             case 5, 6, 7 -> object(json, "configuration", "schema", "destinations", "routes", "requiredComponents", "vessel", "allowAshore", "crewCanDepart");
-            case 8 -> object(json, "configuration", "schema", "destinations", "routes", "requiredComponents", "vessel", "allowAshore", "crewCanDepart", "shipRespawns");
+            case 8, 9 -> object(json, "configuration", "schema", "destinations", "routes", "requiredComponents", "vessel", "allowAshore", "crewCanDepart", "shipRespawns");
             default -> object(json, "configuration", "schema", "destinations", "routes", "requiredComponents");
         };
 
         Map<String, Destination> destinations = new LinkedHashMap<>();
         int destinationIndex = 0;
         for (JsonElement entry : array(root, "destinations", MAX_DESTINATIONS)) {
-            JsonObject row = editor
-                    ? object(entry, "destination", "id", "label", "dimension", "landingPoint", "pointRevision", "x", "y")
-                    : object(entry, "destination", "id", "label", "dimension", "landingPoint", "pointRevision");
+            JsonObject row;
+            if (schema >= 9) row = object(entry, "destination", "id", "label", "dimension", "landingPoint", "pointRevision", "x", "y", "notes");
+            else if (editor) row = object(entry, "destination", "id", "label", "dimension", "landingPoint", "pointRevision", "x", "y");
+            else row = object(entry, "destination", "id", "label", "dimension", "landingPoint", "pointRevision");
             String id = siteId(row, "id");
             Destination destination = new Destination(id, string(row, "label", 80), namespacedId(row, "dimension"),
                     siteId(row, "landingPoint"), integer(row.get("pointRevision"), "pointRevision", 1, Long.MAX_VALUE),
-                    editor ? coordinate(row, "x") : legacyX(destinationIndex), editor ? coordinate(row, "y") : legacyY(destinationIndex));
+                    editor ? coordinate(row, "x") : legacyX(destinationIndex), editor ? coordinate(row, "y") : legacyY(destinationIndex),
+                    schema >= 9 ? notes(row) : List.of());
             if (destinations.putIfAbsent(id, destination) != null) throw new IllegalArgumentException("Duplicate destination: " + id);
             destinationIndex++;
         }
@@ -145,13 +173,24 @@ record JourneyConfig(Map<String, Destination> destinations, List<Route> routes, 
 
     byte[] encode() {
         var root = new JsonObject();
-        root.addProperty("schema", 8);
+        root.addProperty("schema", 9);
         var destinationsJson = new JsonArray();
         for (Destination destination : destinations.values()) {
             var row = new JsonObject();
             row.addProperty("id", destination.id()); row.addProperty("label", destination.label()); row.addProperty("dimension", destination.dimension());
             row.addProperty("landingPoint", destination.landingPoint()); row.addProperty("pointRevision", destination.pointRevision());
-            row.addProperty("x", destination.x()); row.addProperty("y", destination.y()); destinationsJson.add(row);
+            row.addProperty("x", destination.x()); row.addProperty("y", destination.y());
+            var notes = new JsonArray();
+            for (Note note : destination.notes()) {
+                var entry = new JsonObject();
+                entry.addProperty("kind", note.kind().key);
+                entry.addProperty("title", note.title());
+                entry.addProperty("text", note.text());
+                entry.add("discovery", encodeDiscovery(note.discovery()));
+                notes.add(entry);
+            }
+            row.add("notes", notes);
+            destinationsJson.add(row);
         }
         root.add("destinations", destinationsJson);
         var routesJson = new JsonArray();
@@ -165,10 +204,7 @@ record JourneyConfig(Map<String, Destination> destinations, List<Route> routes, 
                 supply.addProperty("unit", cost.stacks() ? "stacks" : "items"); supply.addProperty("basis", cost.basis().name().toLowerCase(java.util.Locale.ROOT)); costs.add(supply);
             }
             row.add("costs", costs);
-            if (route.discovery() != null) {
-                var discovery = new JsonObject();
-                discovery.addProperty("event", route.discovery().event()); discovery.addProperty("book", route.discovery().book()); row.add("discovery", discovery);
-            }
+            if (route.discovery() != null) row.add("discovery", encodeDiscovery(route.discovery()));
             routesJson.add(row);
         }
         root.add("routes", routesJson);
@@ -266,7 +302,33 @@ record JourneyConfig(Map<String, Destination> destinations, List<Route> routes, 
         return List.copyOf(result);
     }
 
-    private static Discovery discovery(JsonElement entry) { JsonObject row = object(entry, "route discovery", "event", "book"); return new Discovery(namespacedId(row, "event"), namespacedId(row, "book")); }
+    private static List<Note> notes(JsonObject destination) {
+        var result = new ArrayList<Note>();
+        for (JsonElement entry : array(destination, "notes", MAX_DESTINATION_NOTES)) {
+            var row = object(entry, "destination note", "kind", "title", "text", "discovery");
+            NoteKind kind = switch (string(row, "kind", 17)) {
+                case "historical_record" -> NoteKind.HISTORICAL_RECORD;
+                case "rumour" -> NoteKind.RUMOUR;
+                case "learned_fact" -> NoteKind.LEARNED_FACT;
+                default -> throw new IllegalArgumentException("Note kind must be historical_record, rumour or learned_fact.");
+            };
+            result.add(new Note(kind, string(row, "title", MAX_NOTE_TITLE), string(row, "text", MAX_NOTE_TEXT),
+                    discovery(row.get("discovery"))));
+        }
+        return result;
+    }
+
+    private static Discovery discovery(JsonElement entry) {
+        var row = object(entry, "book discovery", "event", "book");
+        return new Discovery(namespacedId(row, "event"), namespacedId(row, "book"));
+    }
+
+    private static JsonObject encodeDiscovery(Discovery discovery) {
+        var row = new JsonObject();
+        row.addProperty("event", discovery.event());
+        row.addProperty("book", discovery.book());
+        return row;
+    }
     private static List<Component> components(JsonObject root, int schema) {
         var result = new ArrayList<Component>(); var labels = new HashSet<String>();
         for (JsonElement entry : array(root, "requiredComponents", 16)) {

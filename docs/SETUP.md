@@ -8,7 +8,7 @@ If the test server has several scenarios installed, use `{"schema":1,"scenarioId
 
 Create each landing Point in Chronicle's Locations editor. Use **Regions** to mark the hull, deck and the space the crew stands in. Operator editing mode and a non-active session are required to save Journey settings. In the Chronicle menu, open **Game setup → Journey expedition → Open expedition editor**.
 
-1. In **Islands**, add or select an island in the left list. Give it a name and choose its Core landing Point. Click the chart or enter its X and Y coordinates to place its marker.
+1. In **Islands**, add or select an island in the left list. Give it a name and choose its Core landing Point. Click the chart or enter its X and Y coordinates to place its marker. Use **Notes** to add descriptions and intelligence with a book clue for each entry.
 2. In **Routes**, add or select a route by its destination in the left list. Set its origin, destination and distance under **Route**. Add a separate route for the return. In **Costs**, use **Add cost** to choose Fuel, Food or Other item, then select existing costs on the left and edit them on the right. A route with no costs is free. In **Discovery**, choose **Always visible** or select a Core Event to reveal the passage.
 3. In **Vessel**, register the ship and choose its initial dock and hull Region. In Core's Locations editor, mark each supply chest or barrel with a **Block** site, then choose it with **Add supply chest**. **Add respawn Point** is directly below it. For an engine, mark the whole assembly with a Core Region and select it for a component in **Readiness**. Saving captures the blocks in that Region.
 4. In **Rules**, choose whether crew may stay ashore, who can confirm departure, and whether ship respawns are enabled. Save the expedition to apply the settings.
@@ -29,14 +29,16 @@ The Host review pack contains `Journey Review Server\Start-Journey-Server.cmd`. 
 
 ## Configuration file reference
 
-The editor saves `world/chronicle/journey.json` in schema 8. Schemas 1 through 7 still load. Earlier charts get default marker positions and a route distance of 1 wherever those fields were absent. Schema 5 per-traveler bread and schema 5–6 distance × crew bread become pooled food at the same bread-equivalent quantity. Other pricing rules carry forward. To edit the file directly, stop the server. Replace the illustrative dimension keys, site IDs and revisions with those of your map.
+The editor saves `world/chronicle/journey.json` in schema 9. Schemas 1 through 8 still load with empty destination notes. Earlier charts get default marker positions and a route distance of 1 wherever those fields were absent. Schema 5 per-traveler bread and schema 5–6 distance × crew bread become pooled food at the same bread-equivalent quantity. Other pricing rules carry forward. To edit the file directly, stop the server. Replace the illustrative dimension keys, site IDs and revisions with those of your map.
 
 ```json
 {
-  "schema": 8,
+  "schema": 9,
   "destinations": [
-    {"id":"sky_dock","label":"Sky Dock","dimension":"minecraft:overworld","landingPoint":"dock_landing","pointRevision":1,"x":200,"y":650},
-    {"id":"verdant_isles","label":"Verdant Isles","dimension":"journey:verdant_isles","landingPoint":"isles_landing","pointRevision":2,"x":750,"y":250}
+    {"id":"sky_dock","label":"Sky Dock","dimension":"minecraft:overworld","landingPoint":"dock_landing","pointRevision":1,"x":200,"y":650,"notes":[]},
+    {"id":"verdant_isles","label":"Verdant Isles","dimension":"journey:verdant_isles","landingPoint":"isles_landing","pointRevision":2,"x":750,"y":250,
+      "notes":[{"kind":"learned_fact","title":"The northern fuel depot","text":"The chart marks a coal depot north of the landing.",
+        "discovery":{"event":"journey:isles_chart_found","book":"journey:isles_chart"}}]}
   ],
   "routes": [
     {"id":"to_isles","from":"sky_dock","to":"verdant_isles","distance":3,"costs":[
@@ -87,6 +89,12 @@ Enrolled crew see their shared chart at the navigation table or via `/chronicle 
 Discovery carries across normal session changes and server restarts. An explicit Core reset of the Event removes its active completion and locks the route again. A committed transfer can still finish using its saved evidence.
 
 Routes without `discovery` are known at the start. Schema 1 and 2 saves retain those starting routes. When upgrading a schema 1 save to schema 3 for discovery, include `"requiredComponents":[]` if you have no readiness rules.
+
+## Destination notes
+
+Select an island in the expedition editor and open **Notes → Add note**. Enter a title and text, select **Historical record**, **Rumour** or **Learned fact**, and choose the book clue. A destination can have up to eight notes, each with a title up to 48 characters and text up to 240 characters. Use the same Core setup and arming steps as route discovery. A note can share a clue with a route or have its own.
+
+The crew reads discovered notes in **Notes** on the navigation table. A note appears when its book Event completes and the island is visible on the chart. The discovery is shared across the crew and survives a restart. Refresh or reopen the chart after finding a clue. Resetting the Core Event hides the note until the crew earns the corresponding completion again.
 
 ## Physical readiness
 

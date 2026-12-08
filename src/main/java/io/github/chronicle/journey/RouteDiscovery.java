@@ -4,6 +4,7 @@ import io.github.chronicle.core.play.EventConfiguration;
 import io.github.chronicle.core.play.EventExecution;
 import io.github.chronicle.core.play.EventOccurrencePolicy;
 import io.github.chronicle.core.play.PlayState;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 
@@ -16,8 +17,25 @@ final class RouteDiscovery {
     }
 
     static boolean known(JourneyConfig.Route route, Map<String, EventExecution> executions) {
-        var discovery = route.discovery();
-        if (discovery == null) return true;
+        return route.discovery() == null || discovered(route.discovery(), executions);
+    }
+
+    static List<JourneyUi.Node> chartNodes(JourneyConfig config, String dock, List<JourneyConfig.Route> knownRoutes,
+                                           Map<String, EventExecution> executions) {
+        var known = new HashSet<String>();
+        known.add(dock);
+        for (var route : knownRoutes) {
+            known.add(route.from());
+            known.add(route.to());
+        }
+        return config.destinations().values().stream().filter(destination -> known.contains(destination.id())).map(destination -> {
+            var notes = destination.notes().stream().filter(note -> discovered(note.discovery(), executions))
+                    .map(note -> new JourneyUi.ChartNote(note.kind().label, note.title(), note.text())).toList();
+            return new JourneyUi.Node(destination.id(), destination.label(), destination.x(), destination.y(), notes);
+        }).toList();
+    }
+
+    private static boolean discovered(JourneyConfig.Discovery discovery, Map<String, EventExecution> executions) {
         var execution = executions.get(discovery.event());
         if (execution == null || execution.phase() != EventExecution.Phase.COMPLETE
                 || execution.source() != PlayState.DeliverySource.SYSTEM || execution.actor() == null) return false;

@@ -10,6 +10,7 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -60,6 +61,7 @@ final class JourneyExpeditionEditor {
                 throw new IllegalStateException("Another editor saved the expedition. Reopen to review that version.");
             }
             var draft = JourneyConfig.decode(request.value().getBytes(StandardCharsets.UTF_8));
+            validateNoteClues(server, draft, setup.config());
             var sites = AuthoringRuntime.get(server).service().state().sites();
             var journal = Journey.requireJournal(server);
             journal.requireEmpty();
@@ -103,6 +105,24 @@ final class JourneyExpeditionEditor {
             for (var block : component.blocks()) {
                 var offset = block.offset();
                 requireInside(bounds, offset.x(), offset.y(), offset.z(), component.label());
+            }
+        }
+    }
+
+    private static void validateNoteClues(MinecraftServer server, JourneyConfig draft, JourneyConfig previous) {
+        var known = new HashSet<JourneyConfig.Discovery>();
+        if (previous != null) {
+            for (var destination : previous.destinations().values()) {
+                for (var note : destination.notes()) known.add(note.discovery());
+            }
+        }
+        // Existing notes can keep their clue after the organizer archives a Core Event or book.
+        for (var choice : discoveryChoices(server)) known.add(new JourneyConfig.Discovery(choice.event(), choice.book()));
+        for (var destination : draft.destinations().values()) {
+            for (var note : destination.notes()) {
+                if (!known.contains(note.discovery())) {
+                    throw new IllegalArgumentException(destination.label() + " has a note whose book clue is unavailable.");
+                }
             }
         }
     }

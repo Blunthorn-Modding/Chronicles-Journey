@@ -9,7 +9,6 @@ import io.github.chronicle.core.server.Profiles;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.HashMap;
-import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -162,16 +161,10 @@ final class JourneyNavigation {
             var setup = Journey.requireSetup(server);
             var dock = Journey.registeredDock(server, setup.config());
             var config = setup.config();
-            var routes = RouteDiscovery.knownRoutes(config, Journey.executions(server));
-            var known = new HashSet<String>();
-            known.add(dock.destination());
-            var edges = routes.stream().map(route -> {
-                known.add(route.from());
-                known.add(route.to());
-                return new JourneyUi.Edge(route.id(), route.from(), route.to(), route.distance());
-            }).toList();
-            var nodes = config.destinations().values().stream().filter(destination -> known.contains(destination.id()))
-                    .map(destination -> new JourneyUi.Node(destination.id(), destination.label(), destination.x(), destination.y())).toList();
+            var executions = Journey.executions(server);
+            var routes = RouteDiscovery.knownRoutes(config, executions);
+            var edges = routes.stream().map(route -> new JourneyUi.Edge(route.id(), route.from(), route.to(), route.distance())).toList();
+            var nodes = RouteDiscovery.chartNodes(config, dock.destination(), routes, executions);
             var route = routes.stream().filter(candidate -> candidate.id().equals(chart.selected)).findFirst().orElseGet(() ->
                     routes.stream().filter(candidate -> candidate.from().equals(dock.destination())).findFirst().orElse(null));
             chart.selected = route == null ? "" : route.id();

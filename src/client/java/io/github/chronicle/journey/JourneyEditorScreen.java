@@ -15,6 +15,7 @@ import net.minecraft.client.gui.Click;
 import net.minecraft.client.gui.screen.Screen;
 import net.minecraft.client.gui.tooltip.Tooltip;
 import net.minecraft.client.gui.widget.ButtonWidget;
+import net.minecraft.client.gui.widget.EditBoxWidget;
 import net.minecraft.client.gui.widget.TextFieldWidget;
 import net.minecraft.item.Items;
 import net.minecraft.registry.Registries;
@@ -32,6 +33,8 @@ final class JourneyEditorScreen extends Screen {
     private Page page = Page.ISLANDS;
     private int destination, route, cost, component, vesselEntry, rulesEntry, sidebarOffset;
     private int costOffset, discoveryOffset;
+    private int noteIndex, noteOffset;
+    private boolean islandNotes;
     private RoutePane routePane = RoutePane.ROUTE;
     private boolean addingCost;
     private String notice = "";
@@ -200,7 +203,11 @@ final class JourneyEditorScreen extends Screen {
 
     private void selectSidebarEntry(int selected) {
         switch (page) {
-            case ISLANDS -> destination = selected;
+            case ISLANDS -> {
+                destination = selected;
+                noteIndex = 0;
+                noteOffset = 0;
+            }
             case ROUTES -> selectRoute(selected);
             case VESSEL -> vesselEntry = selected;
             case RULES -> rulesEntry = selected;
@@ -247,6 +254,10 @@ final class JourneyEditorScreen extends Screen {
         destination = clamp(destination, draft.destinations.size());
         if (selectedIsland() == null) return;
         Island island = selectedIsland();
+        if (islandNotes) {
+            islandNotes(island, x, y, width);
+            return;
+        }
         int half = Math.max(80, (width - 4) / 2);
         input(x, y, half, "Island ID", island.id, value -> renameIsland(island, value));
         input(x + half + 4, y, width - half - 4, "Island name", island.label, value -> island.label = value);
@@ -254,8 +265,61 @@ final class JourneyEditorScreen extends Screen {
         button("Landing Point: " + pointLabel(island.point), x + half + 4, y + 27, width - half - 4, () -> choosePoint(island), editable());
         input(x, y + 54, half, "Chart X", Integer.toString(island.x), value -> island.x = coordinate(value, island.x));
         input(x + half + 4, y + 54, half - 4, "Chart Y", Integer.toString(island.y), value -> island.y = coordinate(value, island.y));
-        button("Delete island", x, y + 81, width, this::deleteIsland, editable());
+        button("Notes", x, y + 81, half, () -> { islandNotes = true; clearAndInit(); }).active = !pending;
+        button("Delete island", x + half + 4, y + 81, width - half - 4, this::deleteIsland, editable());
         mapHint = "Click the chart to place " + island.label + ".";
+    }
+
+    private void islandNotes(Island island, int x, int y, int width) {
+        int listWidth = routeSidebarWidth(width);
+        int right = x + listWidth + 6;
+        int detailWidth = width - listWidth - 6;
+        int body = y + 24;
+        button("Island details", x, y, listWidth, () -> { islandNotes = false; clearAndInit(); }).active = !pending;
+        fieldLabels.add(new FieldLabel("Notes for " + islandLabel(island.id), right, y + 5, detailWidth));
+        if (island.notes.size() < JourneyConfig.MAX_DESTINATION_NOTES) {
+            button("Add note", x, body, listWidth, () -> {
+                island.notes.add(new NoteDraft(JourneyConfig.NoteKind.HISTORICAL_RECORD, "", "", null));
+                noteIndex = island.notes.size() - 1;
+                noteOffset = noteIndex;
+                clearAndInit();
+            });
+        }
+        noteIndex = clamp(noteIndex, island.notes.size());
+        addList(x, body + 22, listWidth, footerY() - body - 27,
+                island.notes.stream().map(note -> note.title.isBlank() ? "Untitled note" : note.title).toList(),
+                noteOffset, noteIndex, true, index -> noteIndex = index, offset -> noteOffset = offset,
+                index -> island.notes.get(index).title);
+        if (island.notes.isEmpty()) {
+            fieldLabels.add(new FieldLabel("Add a note and choose the book clue that reveals it.", right, body + 5, detailWidth, true));
+            return;
+        }
+        NoteDraft note = island.notes.get(noteIndex);
+        input(right, body, detailWidth, "Title", note.title, JourneyConfig.MAX_NOTE_TITLE, value -> note.title = value);
+        button(note.kind.label, right, body + 27, detailWidth, () -> {
+            var kinds = JourneyConfig.NoteKind.values();
+            note.kind = kinds[(note.kind.ordinal() + 1) % kinds.length];
+            clearAndInit();
+        });
+        String clue = note.discovery == null ? "Choose clue" : "Clue: " + state.discoveryChoices().stream()
+                .filter(choice -> choice.event().equals(note.discovery.event()) && choice.book().equals(note.discovery.book()))
+                .map(JourneyUi.DiscoveryChoice::eventLabel).findFirst().orElse(note.discovery.event());
+        button(clue, right, body + 49, detailWidth, () -> pickNoteClue(note));
+        int deleteY = footerY() - 23;
+        fieldLabels.add(new FieldLabel("Note text", right, body + 72, detailWidth));
+        if (editable() && !pending) {
+            var bodyField = addDrawableChild(EditBoxWidget.builder().x(right).y(body + 82).hasBackground(true)
+                    .build(textRenderer, detailWidth, Math.max(12, deleteY - body - 85), Text.literal("Note text")));
+            bodyField.setMaxLength(JourneyConfig.MAX_NOTE_TEXT);
+            bodyField.setText(note.text);
+            bodyField.setChangeListener(value -> note.text = value);
+        } else {
+            fieldLabels.add(new FieldLabel(note.text, right, body + 83, detailWidth, true));
+        }
+        button("Delete note", right, deleteY, detailWidth, () -> {
+            island.notes.remove(noteIndex);
+            clearAndInit();
+        });
     }
 
     private String mapHint = "";
@@ -504,11 +568,26 @@ final class JourneyEditorScreen extends Screen {
     }
 
     private void pickSite(JourneyUi.SiteKind kind, Consumer<JourneyUi.Site> apply) {
-        if (state.sites().stream().noneMatch(site -> site.kind() == kind)) {
-            notice = "Create a Core " + kind.name().toLowerCase(Locale.ROOT) + " before assigning it.";
+        String kindName = kind.name().toLowerCase(Locale.ROOT);
+        var choices = state.sites().stream().filter(site -> site.kind() == kind)
+                .map(site -> new PickerChoice<>(site, site.id() + " · " + site.dimension(), "")).toList();
+        if (choices.isEmpty()) {
+            notice = "Create a Core " + kindName + " before assigning it.";
             return;
         }
-        client.setScreen(new SitePicker(kind, apply));
+        client.setScreen(new ChoicePicker<>("Choose Core " + kindName, "Filter by ID or dimension", choices, apply));
+    }
+
+    private void pickNoteClue(NoteDraft note) {
+        var choices = state.discoveryChoices().stream().map(choice -> new PickerChoice<>(choice,
+                choice.eventLabel() + " · " + choice.bookLabel(), (choice.onOpening() ? "Book opened" : "Book found")
+                + "\n" + choice.event() + "\n" + choice.book())).toList();
+        if (choices.isEmpty()) {
+            notice = "Create an enabled, once-per-campaign Book found or Book opened Event in Core.";
+            return;
+        }
+        client.setScreen(new ChoicePicker<>("Choose a book clue", "Filter by Event or book", choices,
+                choice -> note.discovery = new JourneyConfig.Discovery(choice.event(), choice.book())));
     }
     private String pointLabel(String id) { return id.isBlank() ? "Choose Point" : id; }
     private String regionLabel(String id) { return id.isBlank() ? "Choose Region" : id; }
@@ -573,10 +652,14 @@ final class JourneyEditorScreen extends Screen {
     }
     private boolean editable() { return state.editable() && draft.problem.isEmpty(); }
     private void input(int x, int y, int width, String hint, String value, java.util.function.Consumer<String> changed) {
+        input(x, y, width, hint, value, 128, changed);
+    }
+
+    private void input(int x, int y, int width, String hint, String value, int maxLength, Consumer<String> changed) {
         int fieldWidth = Math.max(1, width);
         fieldLabels.add(new FieldLabel(hint, x, y, fieldWidth));
         var field = addDrawableChild(new TextFieldWidget(textRenderer, x, y + 9, fieldWidth, 14, Text.literal(hint)));
-        field.setMaxLength(128);
+        field.setMaxLength(maxLength);
         field.setText(value);
         field.setTooltip(Tooltip.of(Text.literal(hint)));
         field.setEditable(editable() && !pending);
@@ -615,7 +698,7 @@ final class JourneyEditorScreen extends Screen {
 
     @Override public boolean mouseClicked(Click click, boolean doubled) {
         if (super.mouseClicked(click, doubled)) return true;
-        if (editable() && !pending && page == Page.ISLANDS && selectedIsland() != null && click.button() == 0) {
+        if (editable() && !pending && page == Page.ISLANDS && !islandNotes && selectedIsland() != null && click.button() == 0) {
             int mapLeft = panelLeft() + sidebarWidth() + 6, mapTop = panelTop() + 150;
             int mapWidth = panelWidth() - sidebarWidth() - 6, mapHeight = mapHeight();
             if (click.x() >= mapLeft && click.x() <= mapLeft + mapWidth && click.y() >= mapTop && click.y() <= mapTop + mapHeight) {
@@ -649,7 +732,7 @@ final class JourneyEditorScreen extends Screen {
             int divider = left + sidebar + 8 + routeSidebarWidth(panel - sidebar - 6);
             context.fill(divider, top + 69, divider + 1, footerY() - 4, 0xFF64716A);
         }
-        if (page == Page.ISLANDS) drawMap(context, left + sidebar + 6, top + 150, panel - sidebar - 6, mapHeight());
+        if (page == Page.ISLANDS && !islandNotes) drawMap(context, left + sidebar + 6, top + 150, panel - sidebar - 6, mapHeight());
         for (var label : fieldLabels) {
             if (label.wrap()) {
                 int row = label.y();
@@ -678,16 +761,20 @@ final class JourneyEditorScreen extends Screen {
     @Override public void tick() { if (pending && ++pendingTicks > 200) { pending=false; notice="The server did not answer. Reopen the editor before retrying."; clearAndInit(); } }
     @Override public void close() { client.setScreen(parent); }
 
-    /** A filterable picker avoids cycling through large Core point and Region catalogues. */
-    private final class SitePicker extends Screen {
-        private final Consumer<JourneyUi.Site> apply;
-        private final JourneyUi.SiteKind kind;
+    private record PickerChoice<T>(T value, String label, String detail) {}
+
+    /** A filterable picker for Core's site and book clue catalogues. */
+    private final class ChoicePicker<T> extends Screen {
+        private final Consumer<T> apply;
+        private final List<PickerChoice<T>> choices;
+        private final String prompt;
         private String query = "";
         private int offset;
 
-        SitePicker(JourneyUi.SiteKind kind, Consumer<JourneyUi.Site> apply) {
-            super(Text.literal("Choose Core " + kind.name().toLowerCase(Locale.ROOT)));
-            this.kind = kind;
+        ChoicePicker(String title, String prompt, List<PickerChoice<T>> choices, Consumer<T> apply) {
+            super(Text.literal(title));
+            this.choices = choices;
+            this.prompt = prompt;
             this.apply = apply;
         }
 
@@ -695,25 +782,24 @@ final class JourneyEditorScreen extends Screen {
             int panel = Math.min(360, width - 20);
             int x = (width - panel) / 2;
             int y = Math.max(12, (height - 274) / 2);
-            var filter = addDrawableChild(new TextFieldWidget(textRenderer, x, y + 24, panel, 18, Text.literal("Filter by ID or dimension")));
-            filter.setPlaceholder(Text.literal("Filter by ID or dimension"));
+            var filter = addDrawableChild(new TextFieldWidget(textRenderer, x, y + 24, panel, 18, Text.literal(prompt)));
+            filter.setPlaceholder(Text.literal(prompt));
             filter.setMaxLength(128);
             filter.setText(query);
             filter.setChangedListener(value -> { query = value; offset = 0; clearAndInit(); });
             setInitialFocus(filter);
             String needle = query.toLowerCase(Locale.ROOT);
-            var matches = state.sites().stream().filter(site -> site.kind() == kind)
-                    .filter(site -> (site.id() + " " + site.dimension()).toLowerCase(Locale.ROOT).contains(needle)).toList();
+            var matches = choices.stream().filter(choice -> (choice.label() + " " + choice.detail())
+                    .toLowerCase(Locale.ROOT).contains(needle)).toList();
             int rows = Math.max(1, Math.min(8, (height - y - 100) / 20));
             offset = Math.clamp(offset, 0, Math.max(0, matches.size() - rows));
             for (int i = 0; i < rows && offset + i < matches.size(); i++) {
-                var site = matches.get(offset + i);
-                Text label = Text.literal(site.id() + " · " + site.dimension());
-                var choice = addDrawableChild(ButtonWidget.builder(Text.literal(textRenderer.trimToWidth(label.getString(), panel - 8)), ignored -> {
-                    apply.accept(site);
+                var match = matches.get(offset + i);
+                var choice = addDrawableChild(ButtonWidget.builder(Text.literal(textRenderer.trimToWidth(match.label(), panel - 8)), ignored -> {
+                    apply.accept(match.value());
                     close();
                 }).dimensions(x, y + 48 + i * 20, panel, 18).build());
-                choice.setTooltip(Tooltip.of(label));
+                choice.setTooltip(Tooltip.of(Text.literal(match.label() + (match.detail().isEmpty() ? "" : "\n" + match.detail()))));
             }
             if (matches.size() > rows) {
                 int navigationY = y + 48 + rows * 20;
@@ -775,8 +861,12 @@ final class JourneyEditorScreen extends Screen {
                 return draft;
             }
             for (var destination : config.destinations().values()) {
-                draft.destinations.add(new Island(destination.id(), destination.label(), destination.dimension(),
-                        destination.landingPoint(), destination.pointRevision(), destination.x(), destination.y()));
+                var island = new Island(destination.id(), destination.label(), destination.dimension(),
+                        destination.landingPoint(), destination.pointRevision(), destination.x(), destination.y());
+                for (var note : destination.notes()) {
+                    island.notes.add(new NoteDraft(note.kind(), note.title(), note.text(), note.discovery()));
+                }
+                draft.destinations.add(island);
             }
             for (var passage : config.routes()) {
                 var route = new Route(passage.id(), passage.from(), passage.to());
@@ -816,8 +906,9 @@ final class JourneyEditorScreen extends Screen {
             var islands = new LinkedHashMap<String, JourneyConfig.Destination>();
             for (var island : destinations) {
                 String id = island.id.trim();
+                var notes = island.notes.stream().map(note -> note.encode(island.label)).toList();
                 var destination = new JourneyConfig.Destination(id, island.label.trim(), island.dimension.trim(),
-                        island.point, island.pointRevision, island.x, island.y);
+                        island.point, island.pointRevision, island.x, island.y, notes);
                 if (islands.putIfAbsent(id, destination) != null) throw new IllegalArgumentException("Duplicate island ID: " + id);
             }
             var paths = new ArrayList<JourneyConfig.Route>();
@@ -842,7 +933,43 @@ final class JourneyEditorScreen extends Screen {
             return new BlockPosition(position.x, position.y, position.z);
         }
     }
-    private static final class Island { String id,label,dimension,point; long pointRevision; int x,y; Island(String id,String label,String dimension,String point,long pointRevision,int x,int y){this.id=id;this.label=label;this.dimension=dimension;this.point=point;this.pointRevision=pointRevision;this.x=x;this.y=y;} }
+    private static final class Island {
+        String id, label, dimension, point;
+        long pointRevision;
+        int x, y;
+        final List<NoteDraft> notes = new ArrayList<>();
+
+        Island(String id, String label, String dimension, String point, long pointRevision, int x, int y) {
+            this.id = id;
+            this.label = label;
+            this.dimension = dimension;
+            this.point = point;
+            this.pointRevision = pointRevision;
+            this.x = x;
+            this.y = y;
+        }
+    }
+
+    private static final class NoteDraft {
+        JourneyConfig.NoteKind kind;
+        String title;
+        String text;
+        JourneyConfig.Discovery discovery;
+
+        NoteDraft(JourneyConfig.NoteKind kind, String title, String text, JourneyConfig.Discovery discovery) {
+            this.kind = kind;
+            this.title = title;
+            this.text = text;
+            this.discovery = discovery;
+        }
+
+        JourneyConfig.Note encode(String islandLabel) {
+            if (title.isBlank() || text.isBlank() || discovery == null) {
+                throw new IllegalArgumentException(islandLabel + " has a note that needs a title, text and book clue.");
+            }
+            return new JourneyConfig.Note(kind, title.strip(), text.replace('\n', ' ').replace('\r', ' ').strip(), discovery);
+        }
+    }
     private static final class Route { String id,from,to,event="",book=""; int distance=1; final List<Cost> costs=new ArrayList<>(); Route(String id,String from,String to){this.id=id;this.from=from;this.to=to;} }
     private static final class Cost {
         String item;

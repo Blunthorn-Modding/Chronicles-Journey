@@ -178,7 +178,7 @@ final class JourneyConfigTest {
         assertEquals(125, legacy.destinations().get("isles").y());
         assertTrue(legacy.allowAshore());
         assertTrue(!legacy.crewCanDepart());
-        assertTrue(new String(legacy.encode(), StandardCharsets.UTF_8).contains("\"schema\":8"));
+        assertTrue(new String(legacy.encode(), StandardCharsets.UTF_8).contains("\"schema\":9"));
         assertEquals(1, legacy.routes().getFirst().distance());
         assertEquals(JourneyConfig.Basis.FIXED, legacy.routes().getFirst().supplies().getFirst().basis());
     }
@@ -211,6 +211,7 @@ final class JourneyConfigTest {
                 """;
         JourneyConfig decoded = decode(config);
         assertTrue(decoded.shipRespawns());
+        assertTrue(decoded.destinations().values().stream().allMatch(destination -> destination.notes().isEmpty()));
         assertEquals(new JourneyConfig.Attachment("engine", 4, new BlockPosition(-12, 64, 24)),
                 decoded.requiredComponents().getFirst().region());
         assertEquals(new JourneyConfig.Attachment("coal_hold", 3, new BlockPosition(-10, 65, 25)),
@@ -236,6 +237,26 @@ final class JourneyConfigTest {
         assertThrows(IllegalArgumentException.class, () -> decode(config.replace("\"stores\":[]", "\"stores\":[{\"x\":0,\"y\":0,\"z\":0}]" )
                 .replace("\"chests\":[{\"id\":\"coal_hold\",\"revision\":3,\"origin\":null}]",
                         "\"chests\":" + attachments(16))));
+    }
+
+    @Test
+    void schemaNineRoundTripsNotesAndRequiresAnExactBookClue() {
+        var empty = new String(decode(VALID).encode(), StandardCharsets.UTF_8);
+        String note = """
+                {"kind":"historical_record","title":"The old observatory","text":"Three beacons marked the passage.",
+                 "discovery":{"event":"journey:found_chart","book":"journey:chart"}}
+                """.strip();
+        String config = empty.replaceFirst("\"notes\":\\[\\]", "\"notes\":[" + note + "]");
+        var decoded = decode(config);
+        assertEquals(new JourneyConfig.Note(JourneyConfig.NoteKind.HISTORICAL_RECORD, "The old observatory",
+                "Three beacons marked the passage.", new JourneyConfig.Discovery("journey:found_chart", "journey:chart")),
+                decoded.destinations().get("sky_dock").notes().getFirst());
+        assertEquals(decoded, JourneyConfig.decode(decoded.encode()));
+        assertThrows(IllegalArgumentException.class, () -> decode(config.replace("historical_record", "unsupported")));
+        assertThrows(IllegalArgumentException.class, () -> decode(config.replace("{\"event\":\"journey:found_chart\",\"book\":\"journey:chart\"}", "null")));
+        assertThrows(IllegalArgumentException.class, () -> decode(config.replace("Three beacons marked the passage.", "x".repeat(241))));
+        assertThrows(IllegalArgumentException.class, () -> decode(config.replace(note,
+                (note + ",").repeat(JourneyConfig.MAX_DESTINATION_NOTES) + note)));
     }
 
     private static JourneyConfig decode(String content) {

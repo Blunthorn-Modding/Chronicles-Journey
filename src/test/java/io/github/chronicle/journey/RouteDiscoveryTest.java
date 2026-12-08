@@ -54,6 +54,32 @@ final class RouteDiscoveryTest {
                 PlayState.DeliverySource.SYSTEM, SAILOR))));
     }
 
+    @Test
+    void publicChartPayloadContainsOnlyEarnedNotesForVisibleIslands() {
+        var clue = new JourneyConfig.Discovery(EVENT, BOOK);
+        var earned = new JourneyConfig.Note(JourneyConfig.NoteKind.LEARNED_FACT, "The beacon", "The beacon points north.", clue);
+        var wrongBook = new JourneyConfig.Note(JourneyConfig.NoteKind.RUMOUR, "Wrong book", "Wrong book secret.",
+                new JourneyConfig.Discovery(EVENT, "journey:other"));
+        var hidden = new JourneyConfig.Note(JourneyConfig.NoteKind.HISTORICAL_RECORD, "Hidden island note", "Hidden island secret.", clue);
+        var dock = new JourneyConfig.Destination("dock", "Dock", "minecraft:overworld", "landing", 1, 200, 200,
+                List.of(earned, wrongBook));
+        var ruins = new JourneyConfig.Destination("ruins", "Secret ruins", "journey:ruins", "other", 1, 800, 800, List.of(hidden));
+        var graph = new JourneyConfig(Map.of("dock", dock, "ruins", ruins), List.of(), List.of(), null);
+        var valid = execution(OPENED, BOOK, EventOccurrencePolicy.ONCE, PlayState.DeliverySource.SYSTEM, SAILOR);
+        var manual = execution(OPENED, BOOK, EventOccurrencePolicy.ONCE, PlayState.DeliverySource.MANUAL, SAILOR);
+        assertEquals(List.of(), RouteDiscovery.chartNodes(graph, "dock", List.of(), Map.of()).getFirst().notes());
+        assertEquals(List.of(), RouteDiscovery.chartNodes(graph, "dock", List.of(), Map.of(EVENT, manual)).getFirst().notes());
+        var nodes = RouteDiscovery.chartNodes(graph, "dock", List.of(), Map.of(EVENT, valid));
+        assertEquals(List.of(new JourneyUi.Node("dock", "Dock", 200, 200,
+                List.of(new JourneyUi.ChartNote("Learned fact", "The beacon", "The beacon points north.")))), nodes);
+        var view = JourneyUi.View.chart(new JourneyUi.Chart(UUID.randomUUID(), "Wayfarer", "dock", "",
+                nodes, List.of(), List.of(), List.of(), List.of(), List.of(), "", false, false), true);
+        assertEquals(nodes, view.chart().nodes());
+        for (String secret : List.of(EVENT, BOOK, "Wrong book", "Secret ruins", "Hidden island secret.")) {
+            assertFalse(view.data().contains(secret));
+        }
+    }
+
     private static EventExecution execution(String type, String book, EventOccurrencePolicy policy,
                                             PlayState.DeliverySource source, UUID actor) {
         var audience = policy == EventOccurrencePolicy.ONCE_PER_ACTOR
