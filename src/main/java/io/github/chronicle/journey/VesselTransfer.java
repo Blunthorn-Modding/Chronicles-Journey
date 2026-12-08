@@ -61,8 +61,10 @@ final class VesselTransfer {
     }
 
     static void requirePassengerPilot(MinecraftServer server) {
-        if (!server.isOnThread() || !server.isDedicated() || !Boolean.getBoolean("chronicle.journey.enablePassengerTransfer")) {
-            throw new IllegalStateException("Passenger transfer requires the opt-in dedicated Journey test server.");
+        if (!server.isOnThread()) throw new IllegalStateException("Departure must run on the server thread.");
+        if (!server.isDedicated()) throw new IllegalStateException("Departures require a dedicated Minecraft server. LAN and e4mc hosts can preview passages.");
+        if (!Boolean.getBoolean("chronicle.journey.enablePassengerTransfer")) {
+            throw new IllegalStateException("Start the dedicated server with -Dchronicle.journey.enablePassengerTransfer=true");
         }
         if (SessionBuilding.enabled(server) || RuntimeHolds.heldByOther(server, HOLD)) {
             throw new IllegalStateException("Leave Building Mode and resolve other holds before vessel transfer.");

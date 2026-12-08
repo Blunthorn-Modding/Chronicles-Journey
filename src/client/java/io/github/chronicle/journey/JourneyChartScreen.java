@@ -22,6 +22,8 @@ final class JourneyChartScreen extends Screen {
     private static final int OCHRE = 0xffefc785;
     private static final int MINT = 0xffa9d8bd;
     private static final int RUST = 0xffffad98;
+    private static final int DETAIL_SECTION = 70;
+    private static final int DETAIL_ROW = 13;
 
     private JourneyUi.Chart state;
     private List<SupplyLine> supplyLines;
@@ -228,35 +230,18 @@ final class JourneyChartScreen extends Screen {
             context.drawTextWithShadow(textRenderer, Text.literal(distance), left + detailWidth - 14 - textRenderer.getWidth(distance), y + 25, MUTED);
         }
         String notice = pending ? "Waiting for the campaign server..." : timedOut ? "No response. Refresh the table and review again." : state.notice();
-        context.drawTextWithShadow(textRenderer, Text.literal(textRenderer.trimToWidth(notice, detailWidth - 28)), x, y + 38,
-                state.canReview() ? MINT : RUST);
+        var noticeLines = textRenderer.wrapLines(Text.literal(notice), detailWidth - 28);
+        for (int line = 0; line < Math.min(2, noticeLines.size()); line++) {
+            context.drawTextWithShadow(textRenderer, noticeLines.get(line), x, y + 38 + line * 10, state.canReview() ? MINT : RUST);
+        }
         int rows = contentRows(top, detailHeight);
         int supplies = supplyPages(detailHeight);
         int conditions = conditionPages(detailHeight);
-        int section = y + 49;
+        int section = top + DETAIL_SECTION;
         rule(context, left + 14, section, detailWidth - 28);
-        int row = section + 13;
+        int row = section + DETAIL_ROW;
         if (detailPage < supplies) {
-            context.drawTextWithShadow(textRenderer, Text.literal(pageLabel("Supplies", detailPage, supplies)), x, row, 0xffcad1bf);
-            if (supplyLines.isEmpty()) {
-                context.drawTextWithShadow(textRenderer, Text.literal("No supplies quoted."), x, row + 13, MUTED);
-            } else {
-                String columns = "Aboard / Cost / After";
-                context.drawTextWithShadow(textRenderer, columns, left + detailWidth - 14 - textRenderer.getWidth(columns), row, MUTED);
-            }
-            int from = detailPage * rows;
-            for (int index = from; index < Math.min(supplyLines.size(), from + rows); index++) {
-                SupplyLine supply = supplyLines.get(index);
-                row += 13;
-                if (supply.values().isEmpty()) {
-                    context.drawTextWithShadow(textRenderer, textRenderer.trimToWidth(supply.label(), detailWidth - 28), x, row, MUTED);
-                } else {
-                    int valuesWidth = textRenderer.getWidth(supply.values());
-                    context.drawTextWithShadow(textRenderer, textRenderer.trimToWidth(supply.label(), Math.max(1, detailWidth - 38 - valuesWidth)), x, row, PAPER);
-                    context.drawTextWithShadow(textRenderer, supply.values(), left + detailWidth - 14 - valuesWidth, row,
-                            supply.shortage() ? RUST : OCHRE);
-                }
-            }
+            renderSupplies(context, x, row, detailWidth - 28, rows, supplies);
         } else if (detailPage < supplies + conditions) {
             int page = detailPage - supplies;
             context.drawTextWithShadow(textRenderer, Text.literal(pageLabel("Ship condition", page, conditions)), x, row, 0xffcad1bf);
@@ -264,7 +249,7 @@ final class JourneyChartScreen extends Screen {
             int from = page * rows;
             for (int index = from; index < Math.min(state.condition().size(), from + rows); index++) {
                 String condition = state.condition().get(index);
-                row += 13;
+                row += DETAIL_ROW;
                 context.drawTextWithShadow(textRenderer, Text.literal(textRenderer.trimToWidth("* " + condition, detailWidth - 28)), x, row,
                         condition.toLowerCase(java.util.Locale.ROOT).contains("ready") ? MINT : RUST);
             }
@@ -276,13 +261,71 @@ final class JourneyChartScreen extends Screen {
             int from = page * rows;
             for (int index = from; index < Math.min(crew.size(), from + rows); index++) {
                 CrewRow member = crew.get(index);
-                row += 13;
+                row += DETAIL_ROW;
                 String where = detailWidth < 175 ? (member.where().equals("Aboard") ? "On" : "Ashore") : member.where();
                 context.drawTextWithShadow(textRenderer, Text.literal(where + " - " + textRenderer.trimToWidth(member.name(), detailWidth - 76)), x, row,
                         member.where().equals("Aboard") ? MINT : RUST);
             }
             if (crew.isEmpty()) context.drawTextWithShadow(textRenderer, Text.literal("No eligible crew."), x, row + 13, RUST);
         }
+    }
+
+    private void renderSupplies(DrawContext context, int left, int header, int tableWidth, int rows, int pages) {
+        String title = pageLabel("Supplies", detailPage, pages);
+        if (supplyLines.isEmpty()) {
+            context.drawTextWithShadow(textRenderer, title, left, header, PAPER);
+            context.drawTextWithShadow(textRenderer, "No supplies quoted.", left, header + DETAIL_ROW, MUTED);
+            return;
+        }
+
+        int right = left + tableWidth;
+        int aboardWidth = textRenderer.getWidth("Aboard");
+        int costWidth = textRenderer.getWidth("Cost");
+        int afterWidth = textRenderer.getWidth("After");
+        for (var supply : supplyLines) {
+            aboardWidth = Math.max(aboardWidth, textRenderer.getWidth(supply.aboard()));
+            costWidth = Math.max(costWidth, textRenderer.getWidth(supply.cost()));
+            afterWidth = Math.max(afterWidth, textRenderer.getWidth(supply.after()));
+        }
+        int costEnd = right - afterWidth - 20;
+        int aboardEnd = costEnd - costWidth - 20;
+        int labelEnd = aboardEnd - aboardWidth - 20;
+        int from = detailPage * rows;
+        int until = Math.min(supplyLines.size(), from + rows);
+        int bottom = header + 10 + (until - from) * DETAIL_ROW;
+        context.fill(left, header - 3, right, header + 10, 0xff293a3e);
+        for (int index = from; index < until; index++) {
+            int y = header + (index - from + 1) * DETAIL_ROW;
+            if ((index - from) % 2 == 0) context.fill(left, y - 3, right, y + 10, 0xff223034);
+        }
+        for (int divider : new int[]{labelEnd, aboardEnd, costEnd}) {
+            context.fill(divider, header - 3, divider + 1, bottom, 0xff34474a);
+        }
+        rule(context, left, header + 9, tableWidth);
+        context.drawTextWithShadow(textRenderer, textRenderer.trimToWidth(title, labelEnd - left - 12), left + 6, header, PAPER);
+        drawAmount(context, "Aboard", aboardEnd, header, MUTED);
+        drawAmount(context, "Cost", costEnd, header, MUTED);
+        drawAmount(context, "After", right, header, MUTED);
+
+        for (int index = from; index < until; index++) {
+            var supply = supplyLines.get(index);
+            int y = header + (index - from + 1) * DETAIL_ROW;
+            boolean debit = supply.aboard().isEmpty();
+            if (debit) {
+                int background = (index - from) % 2 == 0 ? 0xff223034 : 0xff1c272b;
+                context.fill(left, y - 3, right, y + 10, background);
+                context.drawTextWithShadow(textRenderer, textRenderer.trimToWidth(supply.label(), tableWidth - 18), left + 12, y, MUTED);
+                continue;
+            }
+            context.drawTextWithShadow(textRenderer, textRenderer.trimToWidth(supply.label(), Math.max(1, labelEnd - left - 12)), left + 6, y, PAPER);
+            drawAmount(context, supply.aboard(), aboardEnd, y, PAPER);
+            drawAmount(context, supply.cost(), costEnd, y, OCHRE);
+            drawAmount(context, supply.after(), right, y, supply.shortage() ? RUST : MINT);
+        }
+    }
+
+    private void drawAmount(DrawContext context, String value, int right, int y, int color) {
+        context.drawTextWithShadow(textRenderer, value, right - 6 - textRenderer.getWidth(value), y, color);
     }
 
     private JourneyUi.Edge selectedRoute() {
@@ -311,20 +354,19 @@ final class JourneyChartScreen extends Screen {
             String item = supply.item();
             String label = VesselSupplies.isFoodPool(item) ? "Food (saturation)" : itemLabel(item);
             boolean shortage = supply.remaining() < 0;
-            String remaining = shortage ? "Short " + VesselSupplies.formatAmount(item, -supply.remaining())
+            String remaining = shortage ? "-" + VesselSupplies.formatAmount(item, -supply.remaining())
                     : VesselSupplies.formatAmount(item, supply.remaining());
-            String values = VesselSupplies.formatAmount(item, supply.aboard()) + " / "
-                    + VesselSupplies.formatAmount(item, supply.cost()) + " / " + remaining;
-            lines.add(new SupplyLine(label, values, shortage));
+            lines.add(new SupplyLine(label, VesselSupplies.formatAmount(item, supply.aboard()),
+                    VesselSupplies.formatAmount(item, supply.cost()), remaining, shortage));
             for (var food : supply.food()) {
-                lines.add(new SupplyLine("Spend " + food.count() + " × " + itemLabel(food.item()), "", false));
+                lines.add(new SupplyLine("Spend " + food.count() + " × " + itemLabel(food.item()), "", "", "", false));
             }
         }
         return List.copyOf(lines);
     }
 
     private int contentRows(int top, int detailHeight) {
-        int sectionRows = (actionY(top, detailHeight) - (top + 11 + 62 + 9)) / 13;
+        int sectionRows = (actionY(top, detailHeight) - (top + DETAIL_SECTION + DETAIL_ROW + 9)) / DETAIL_ROW;
         return Math.max(1, Math.min(12, sectionRows));
     }
 
@@ -386,5 +428,5 @@ final class JourneyChartScreen extends Screen {
         context.fill(x, y, x + 1, y + height, color); context.fill(x + width - 1, y, x + width, y + height, color);
     }
     private record CrewRow(String where, String name) {}
-    private record SupplyLine(String label, String values, boolean shortage) {}
+    private record SupplyLine(String label, String aboard, String cost, String after, boolean shortage) {}
 }

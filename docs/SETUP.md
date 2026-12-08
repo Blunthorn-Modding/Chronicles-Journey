@@ -21,9 +21,9 @@ For exact item costs, **Stacks** uses that item's own stack size. For pooled foo
 
 ## Use the navigation table
 
-Place a vanilla cartography table inside the registered vessel. Enrolled crew can open it with a normal right-click. Sneak-right-click to use its vanilla function. Select a known passage to see its distance, supplies, ship condition and boarding split. Choose **Review departure** and then **Confirm departure**. If the crew, cargo, ship or route changes during review, the screen asks for a fresh review. Crew can change the split by physically stepping aboard or ashore. Unavailable routes and a shortfall appear in the passage details.
+Place a vanilla cartography table inside the registered vessel. Enrolled crew can open it with a normal right-click. Sneak-right-click to use its vanilla function. Select a known passage to see its distance, supplies, ship condition and boarding split. The supply table lists **Aboard**, **Cost** and **After** for each supply. A negative **After** value shows a shortfall. Choose **Review departure** and then **Confirm departure**. If the crew, cargo, ship or route changes during review, the screen asks for a fresh review. Crew can change the split by physically stepping aboard or ashore.
 
-The table uses the [same dedicated-server passenger transfer pilot](#passenger-transfer-pilot) as the command workflow. Set up that runtime before testing a confirmed departure.
+Opening a singleplayer world to LAN or through e4mc lets both players preview passages. To confirm a crossing, launch a separate Fabric Minecraft server with the Journey instance and pass `-Dchronicle.journey.enablePassengerTransfer=true` to Java before `-jar`. Connect both clients to that server. Multiworld and iCommon provide the additional destination worlds for the [passenger transfer pilot](#passenger-transfer-pilot).
 
 ## Configuration file reference
 
