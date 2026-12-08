@@ -15,6 +15,7 @@ import net.minecraft.client.gui.tooltip.Tooltip;
 import net.minecraft.client.gui.widget.ButtonWidget;
 import net.minecraft.client.gui.widget.TextFieldWidget;
 import net.minecraft.text.Text;
+import net.minecraft.util.Formatting;
 
 /** Local, typed organizer draft for a Journey expedition. The server validates every save. */
 final class JourneyEditorScreen extends Screen {
@@ -24,11 +25,11 @@ final class JourneyEditorScreen extends Screen {
     private JourneyUi.Editor state;
     private Draft draft;
     private Page page = Page.ISLANDS;
-    private int destination, route, cost, component, block, store;
+    private int destination, route, cost, component, vesselEntry, rulesEntry, sidebarOffset;
+    private RoutePane routePane = RoutePane.ROUTE;
     private String notice = "";
-    private static final int FORM_WIDTH = 620;
+    private static final int FORM_WIDTH = 860;
     private final List<FieldLabel> fieldLabels = new ArrayList<>();
-    private boolean form;
 
     JourneyEditorScreen(Screen parent, JourneyUi.Editor state) {
         super(Text.literal("Journey expedition editor"));
@@ -43,6 +44,7 @@ final class JourneyEditorScreen extends Screen {
         state = update;
         pending = false;
         pendingTicks = 0;
+        if ("Expedition saved.".equals(update.notice())) draft = Draft.read(update.config());
         if (!update.notice().isBlank()) notice = update.notice();
         clearAndInit();
     }
@@ -53,76 +55,196 @@ final class JourneyEditorScreen extends Screen {
         int tab = panel / Page.values().length;
         for (int i = 0; i < Page.values().length; i++) {
             Page value = Page.values()[i];
-            button(value.label, left + i * tab, top + 24, i == Page.values().length - 1 ? panel - i * tab : tab - 2,
-                    () -> { page = value; clearAndInit(); }, true);
+            var tabButton = button(value.label, left + i * tab, top + 23, i == Page.values().length - 1 ? panel - i * tab : tab - 2,
+                    () -> { page = value; sidebarOffset = 0; clearAndInit(); }, true);
+            if (value == page) markSelected(tabButton);
         }
-        form = true;
+        int bodyTop = top + 45;
+        int sidebar = sidebarWidth();
+        int detailsLeft = left + sidebar + 6;
+        int detailsWidth = panel - sidebar - 6;
+        addSidebar(left, bodyTop, sidebar, contentHeight());
         switch (page) {
-            case ISLANDS -> islands(left, top, FORM_WIDTH);
-            case ROUTES -> routes(left, top, FORM_WIDTH);
-            case VESSEL -> vessel(left, top, FORM_WIDTH);
-            case RULES -> rules(left, top, FORM_WIDTH);
-            case READINESS -> readiness(left, top, FORM_WIDTH);
+            case ISLANDS -> islands(detailsLeft, bodyTop, detailsWidth);
+            case ROUTES -> routes(detailsLeft, bodyTop, detailsWidth);
+            case VESSEL -> vessel(detailsLeft, bodyTop, detailsWidth);
+            case RULES -> rules(detailsLeft, bodyTop, detailsWidth);
+            case READINESS -> readiness(detailsLeft, bodyTop, detailsWidth);
         }
-        form = false;
         int footer = footerY();
         button("Save expedition", left, footer, panel / 2 - 2, this::save, state.editable());
         button("Close", left + panel / 2 + 2, footer, panel - panel / 2 - 2, this::close, true);
     }
 
+    private void addSidebar(int x, int y, int width, int height) {
+        List<String> entries = sidebarEntries();
+        int rowsTop = y;
+        if (page != Page.RULES) {
+            button(sidebarAddLabel(), x, y, width, this::addSidebarEntry, editable() && canAddSidebarEntry());
+            rowsTop += 22;
+        }
+        int rows = Math.max(1, (height - 24) / 20);
+        sidebarOffset = Math.clamp(sidebarOffset, 0, Math.max(0, entries.size() - rows));
+        for (int index = 0; index < rows && sidebarOffset + index < entries.size(); index++) {
+            int selected = sidebarOffset + index;
+            ButtonWidget item = button(entries.get(selected), x, rowsTop + index * 20, width,
+                    () -> { selectSidebarEntry(selected); clearAndInit(); });
+            item.active = !pending;
+            if (sidebarSelected() == selected) markSelected(item);
+        }
+        if (entries.size() > rows) {
+            int controlsY = y + height - 19;
+            ButtonWidget up = button("Up", x, controlsY, width / 2 - 2,
+                    () -> { sidebarOffset = Math.max(0, sidebarOffset - rows); clearAndInit(); });
+            up.active = sidebarOffset > 0;
+            ButtonWidget down = button("Down", x + width / 2 + 2, controlsY, width - width / 2 - 2,
+                    () -> { sidebarOffset = Math.min(entries.size() - rows, sidebarOffset + rows); clearAndInit(); });
+            down.active = sidebarOffset + rows < entries.size();
+        }
+    }
+
+    private List<String> sidebarEntries() {
+        return switch (page) {
+            case ISLANDS -> draft.destinations.stream().map(island -> island.label.isBlank() ? island.id : island.label).toList();
+            case ROUTES -> draft.routes.stream().map(path -> islandLabel(path.from) + " → " + islandLabel(path.to) + " · " + path.id).toList();
+            case VESSEL -> vesselEntries();
+            case RULES -> List.of("Boarding", "Departure", "Respawns");
+            case READINESS -> draft.components.stream().map(value -> value.label).toList();
+        };
+    }
+
+    private String sidebarAddLabel() {
+        return switch (page) {
+            case ISLANDS -> "Add island";
+            case ROUTES -> "Add route";
+            case READINESS -> "Add component";
+            case VESSEL -> draft.vessel == null ? "Register vessel" : "Add supply chest";
+            case RULES -> throw new IllegalStateException("Rules has no add action.");
+        };
+    }
+
+    private boolean canAddSidebarEntry() {
+        return page != Page.ROUTES || draft.destinations.size() >= 2;
+    }
+
+    private void addSidebarEntry() {
+        switch (page) {
+            case ISLANDS -> {
+                draft.destinations.add(new Island(nextId("island", draft.destinations.stream().map(island -> island.id).toList()),
+                        "New island", "minecraft:overworld", "", 0, 500, 500));
+                destination = draft.destinations.size() - 1;
+            }
+            case ROUTES -> {
+                if (draft.destinations.size() < 2) { notice = "Add two islands before adding a route."; return; }
+                draft.routes.add(new Route(nextId("route", draft.routes.stream().map(path -> path.id).toList()),
+                        draft.destinations.get(0).id, draft.destinations.get(1).id));
+                route = draft.routes.size() - 1;
+            }
+            case READINESS -> { draft.components.add(new Component("New component")); component = draft.components.size() - 1; }
+            case VESSEL -> {
+                if (draft.vessel != null) {
+                    chooseContainer(draft.vessel);
+                    return;
+                }
+                draft.vessel = new Vessel("Wayfarer", firstIsland(), "", 0);
+            }
+            case RULES -> { }
+        }
+        clearAndInit();
+    }
+
+    private void selectSidebarEntry(int selected) {
+        switch (page) {
+            case ISLANDS -> destination = selected;
+            case ROUTES -> route = selected;
+            case VESSEL -> vesselEntry = selected;
+            case RULES -> rulesEntry = selected;
+            case READINESS -> component = selected;
+        }
+    }
+
+    private int sidebarSelected() {
+        return switch (page) {
+            case ISLANDS -> destination;
+            case ROUTES -> route;
+            case VESSEL -> vesselEntry;
+            case RULES -> rulesEntry;
+            case READINESS -> component;
+        };
+    }
+
+    private List<String> vesselEntries() {
+        if (draft.vessel == null) return List.of();
+        var entries = new ArrayList<String>();
+        entries.add("Vessel");
+        draft.vessel.chests.forEach(chest -> entries.add("Chest: " + chest.id()));
+        for (int index = 0; index < draft.vessel.stores.size(); index++) entries.add("Legacy store " + (index + 1));
+        draft.vessel.respawnPoints.forEach(point -> entries.add("Respawn: " + point.id()));
+        return List.copyOf(entries);
+    }
+
     private void islands(int x, int y, int width) {
         destination = clamp(destination, draft.destinations.size());
-        button("Add island", x, y + 52, 126, () -> { draft.destinations.add(new Island(nextId("island", draft.destinations.stream().map(island -> island.id).toList()), "New island", "minecraft:overworld", "", 0, 500, 500)); destination = draft.destinations.size() - 1; clearAndInit(); }, editable());
         if (selectedIsland() == null) return;
-        button("Previous", x + 130, y + 52, 100, () -> { destination = Math.max(0, destination - 1); clearAndInit(); }, destination > 0);
-        button("Next", x + 234, y + 52, 80, () -> { destination = Math.min(draft.destinations.size() - 1, destination + 1); clearAndInit(); }, destination + 1 < draft.destinations.size());
-        button("Delete", x + 318, y + 52, 85, this::deleteIsland, editable());
         Island island = selectedIsland();
-        input(x, y + 80, 120, "ID", island.id, value -> renameIsland(island, value));
-        input(x + 124, y + 80, 150, "Island name", island.label, value -> island.label = value);
-        input(x + 278, y + 80, 150, "Dimension", island.dimension, value -> island.dimension = value);
-        button("Point: " + pointLabel(island.point), x + 432, y + 80, width - 432, () -> choosePoint(island), editable());
-        input(x, y + 104, 120, "Map X", Integer.toString(island.x), value -> island.x = coordinate(value, island.x));
-        input(x + 124, y + 104, 120, "Map Y", Integer.toString(island.y), value -> island.y = coordinate(value, island.y));
+        int half = Math.max(80, (width - 4) / 2);
+        input(x, y, half, "Island ID", island.id, value -> renameIsland(island, value));
+        input(x + half + 4, y, width - half - 4, "Island name", island.label, value -> island.label = value);
+        input(x, y + 27, half, "Dimension", island.dimension, value -> island.dimension = value);
+        button("Landing Point: " + pointLabel(island.point), x + half + 4, y + 27, width - half - 4, () -> choosePoint(island), editable());
+        input(x, y + 54, half, "Chart X", Integer.toString(island.x), value -> island.x = coordinate(value, island.x));
+        input(x + half + 4, y + 54, half - 4, "Chart Y", Integer.toString(island.y), value -> island.y = coordinate(value, island.y));
+        button("Delete island", x, y + 81, width, this::deleteIsland, editable());
         mapHint = "Click the chart to place " + island.label + ".";
     }
 
     private String mapHint = "";
     private void routes(int x, int y, int width) {
         route = clamp(route, draft.routes.size());
-        button("Add route", x, y + 52, 128, () -> { if (draft.destinations.size() < 2) { notice = "Add two islands before adding a route."; return; } draft.routes.add(new Route(nextId("route", draft.routes.stream().map(path -> path.id).toList()), draft.destinations.get(0).id, draft.destinations.get(1).id)); route = draft.routes.size() - 1; clearAndInit(); }, editable());
         if (selectedRoute() == null) return;
-        button("Previous", x + 132, y + 52, 104, () -> { route = Math.max(0, route - 1); clearAndInit(); }, route > 0);
-        button("Next", x + 240, y + 52, 85, () -> { route = Math.min(draft.routes.size() - 1, route + 1); clearAndInit(); }, route + 1 < draft.routes.size());
-        button("Delete", x + 329, y + 52, 85, () -> { draft.routes.remove(route); route = clamp(route, draft.routes.size()); clearAndInit(); }, editable());
         Route value = selectedRoute();
-        input(x, y + 80, 130, "Route ID", value.id, v -> value.id = v);
-        button("From: " + islandLabel(value.from), x + 134, y + 80, 150, () -> { value.from = nextIsland(value.from, value.to); clearAndInit(); }, editable());
-        button("To: " + islandLabel(value.to), x + 288, y + 80, 150, () -> { value.to = nextIsland(value.to, value.from); clearAndInit(); }, editable());
-        input(x + 442, y + 80, width - 442, "Distance", Integer.toString(value.distance), v -> value.distance = bounded(v, 1, 1000, value.distance));
+        int half = Math.max(80, (width - 4) / 2);
         cost = clamp(cost, value.costs.size());
-        button("Add coal", x, y + 108, 132, () -> addCost(value, "minecraft:coal", JourneyConfig.Basis.DISTANCE), editable());
-        button("Add food", x + 136, y + 108, 132, () -> addCost(value, JourneyConfig.FOOD_POOL, JourneyConfig.Basis.DISTANCE_TRAVELER), editable());
-        button("Add supply", x + 272, y + 108, 132, () -> addCost(value, "", JourneyConfig.Basis.FIXED), editable());
-        input(x, y + 184, width / 2 - 2, "Discovery Event", value.event, v -> value.event = v);
-        input(x + width / 2 + 2, y + 184, width - width / 2 - 2, "Discovery book", value.book, v -> value.book = v);
+        button("Route", x, y, width / 3 - 2, () -> { routePane = RoutePane.ROUTE; clearAndInit(); }, true);
+        button("Costs", x + width / 3, y, width / 3 - 2, () -> { routePane = RoutePane.COSTS; clearAndInit(); }, true);
+        button("Discovery", x + width * 2 / 3, y, width - width * 2 / 3, () -> { routePane = RoutePane.DISCOVERY; clearAndInit(); }, true);
+        switch (routePane) {
+            case ROUTE -> {
+                input(x, y + 24, half, "Route ID", value.id, v -> value.id = v);
+                input(x + half + 4, y + 24, width - half - 4, "Distance", Integer.toString(value.distance), v -> value.distance = bounded(v, 1, 1000, value.distance));
+                button("From: " + islandLabel(value.from), x, y + 51, half, () -> { value.from = nextIsland(value.from, value.to); clearAndInit(); }, editable());
+                button("To: " + islandLabel(value.to), x + half + 4, y + 51, width - half - 4, () -> { value.to = nextIsland(value.to, value.from); clearAndInit(); }, editable());
+                button("Delete route", x, y + 75, width, () -> { draft.routes.remove(route); route = clamp(route, draft.routes.size()); clearAndInit(); }, editable());
+            }
+            case DISCOVERY -> {
+                input(x, y + 24, half, "Discovery event", value.event, v -> value.event = v);
+                input(x + half + 4, y + 24, width - half - 4, "Discovery book", value.book, v -> value.book = v);
+            }
+            case COSTS -> costDetails(value, x, y + 24, width);
+        }
+    }
+
+    private void costDetails(Route value, int x, int y, int width) {
+        int half = Math.max(80, (width - 4) / 2);
+        button("Add fuel cost", x, y, Math.max(58, width / 3 - 3), () -> addCost(value, "minecraft:coal", JourneyConfig.Basis.DISTANCE), editable());
+        button("Add food cost", x + width / 3, y, Math.max(58, width / 3 - 3), () -> addCost(value, JourneyConfig.FOOD_POOL, JourneyConfig.Basis.DISTANCE_TRAVELER), editable());
+        button("Add item cost", x + width * 2 / 3, y, width - width * 2 / 3, () -> addCost(value, "minecraft:stick", JourneyConfig.Basis.FIXED), editable());
         if (selectedCost() == null) return;
         Cost supply = selectedCost();
-        button("Prev supply", x, y + 132, 156, () -> { cost = Math.max(0, cost - 1); clearAndInit(); }, cost > 0);
-        button("Next supply", x + 160, y + 132, 156, () -> { cost = Math.min(value.costs.size() - 1, cost + 1); clearAndInit(); }, cost + 1 < value.costs.size());
-        button("Delete supply", x + 320, y + 132, 164, () -> { value.costs.remove(cost); cost = clamp(cost, value.costs.size()); clearAndInit(); }, editable());
+        button("Select item cost: " + costLabel(supply), x, y + 24, width, () -> client.setScreen(new CostPicker(value)), true);
         boolean foodPool = supply.item.equals(JourneyConfig.FOOD_POOL);
-        input(x, y + 156, 195, foodPool ? "Food pool" : "Item ID", supply.item, v -> supply.item = v);
-        input(x + 199, y + 156, 110, "Quantity", Integer.toString(supply.count), v -> supply.count = positive(v, supply.count));
-        String unit = supply.unit.equals("stacks") ? "Stacks" : foodPool ? "Rations" : "Items";
-        button(unit, x + 313, y + 156, 105, () -> { supply.unit = supply.unit.equals("items") ? "stacks" : "items"; clearAndInit(); }, editable());
+        input(x, y + 48, half, foodPool ? "Food tag" : "Item ID", supply.item, v -> supply.item = v);
+        input(x + half + 4, y + 48, Math.max(50, width - half - 54), "Amount", Integer.toString(supply.count), v -> supply.count = positive(v, supply.count));
+        String unit = supply.unit.equals("stacks") ? "Stacks" : "Items";
+        button(unit, x + width - 50, y + 57, 50, () -> { supply.unit = supply.unit.equals("items") ? "stacks" : "items"; clearAndInit(); }, editable());
         String scope = switch (supply.basis) {
             case FIXED -> "Fixed cost";
             case DISTANCE -> "Per distance";
             case TRAVELER -> "Per traveler";
             case DISTANCE_TRAVELER -> "Distance × crew";
         };
-        button(scope, x + 422, y + 156, width - 422, () -> { supply.basis = nextBasis(supply.basis); clearAndInit(); }, editable());
+        button(scope, x, y + 76, half, () -> { supply.basis = nextBasis(supply.basis); clearAndInit(); }, editable());
+        button("Delete item cost", x + half + 4, y + 76, width - half - 4, () -> { value.costs.remove(cost); cost = clamp(cost, value.costs.size()); clearAndInit(); }, editable());
     }
 
     private void addCost(Route route, String item, JourneyConfig.Basis basis) {
@@ -139,55 +261,63 @@ final class JourneyEditorScreen extends Screen {
     }
 
     private void vessel(int x, int y, int width) {
-        button(draft.vessel == null ? "Register vessel" : "Remove vessel", x, y + 52, 110, () -> { draft.vessel = draft.vessel == null ? new Vessel("Wayfarer", firstIsland(), "", 0) : null; clearAndInit(); }, editable());
         if (draft.vessel == null) return;
         Vessel value = draft.vessel;
-        input(x, y + 80, 150, "Vessel name", value.name, v -> value.name = v);
-        button("Initial dock: " + islandLabel(value.initial), x + 154, y + 80, 166, () -> { value.initial = nextIsland(value.initial, ""); clearAndInit(); }, editable());
-        button("Hull Region: " + regionLabel(value.region), x + 324, y + 80, width - 324, () -> chooseRegion(value), editable());
-        button("Add supply store", x, y + 108, 116, () -> { value.stores.add(new Position(0, 0, 0)); store = value.stores.size() - 1; clearAndInit(); }, editable());
-        store = clamp(store, value.stores.size());
-        if (selectedStore() == null) return;
-        Position position = selectedStore();
-        button("Previous", x + 120, y + 108, 70, () -> { store = Math.max(0, store - 1); clearAndInit(); }, store > 0);
-        button("Next", x + 194, y + 108, 70, () -> { store = Math.min(value.stores.size() - 1, store + 1); clearAndInit(); }, store + 1 < value.stores.size());
-        button("Remove", x + 268, y + 108, 70, () -> { value.stores.remove(store); store = clamp(store, value.stores.size()); clearAndInit(); }, editable());
-        positionFields(x, y + 136, position, "Store offset");
+        vesselEntry = clamp(vesselEntry, vesselEntries().size());
+        int half = Math.max(80, (width - 4) / 2);
+        if (vesselEntry == 0) {
+            button("Remove vessel", x, y, width, () -> { draft.vessel = null; vesselEntry = 0; clearAndInit(); }, editable());
+            input(x, y + 27, half, "Vessel name", value.name, v -> value.name = v);
+            button("Initial dock: " + islandLabel(value.initial), x + half + 4, y + 27, width - half - 4, () -> { value.initial = nextIsland(value.initial, ""); clearAndInit(); }, editable());
+            button("Hull Region: " + regionLabel(value.region), x, y + 54, width, () -> chooseRegion(value), editable());
+            button("Add respawn Point", x, y + 78, width, () -> chooseRespawn(value), editable());
+            return;
+        }
+        int chestEnd = 1 + value.chests.size();
+        int legacyEnd = chestEnd + value.stores.size();
+        if (vesselEntry < chestEnd) {
+            JourneyConfig.Attachment chest = value.chests.get(vesselEntry - 1);
+            fieldLabels.add(new FieldLabel("Bound supply chest: " + chest.id(), x, y + 5, width));
+            button("Remove chest binding", x, y + 24, width, () -> { value.chests.remove(vesselEntry - 1); vesselEntry = Math.max(0, vesselEntry - 1); clearAndInit(); }, editable());
+        } else if (vesselEntry < legacyEnd) {
+            int legacy = vesselEntry - chestEnd;
+            fieldLabels.add(new FieldLabel("Legacy supply store " + (legacy + 1), x, y + 5, width));
+            button("Remove legacy store", x, y + 24, width, () -> { value.stores.remove(legacy); vesselEntry = Math.max(0, vesselEntry - 1); clearAndInit(); }, editable());
+        } else {
+            int point = vesselEntry - legacyEnd;
+            JourneyConfig.Attachment respawnPoint = value.respawnPoints.get(point);
+            fieldLabels.add(new FieldLabel("Ship respawn Point: " + respawnPoint.id(), x, y + 5, width));
+            button("Remove respawn Point", x, y + 24, width, () -> { value.respawnPoints.remove(point); vesselEntry = Math.max(0, vesselEntry - 1); clearAndInit(); }, editable());
+        }
     }
 
     private void rules(int x, int y, int width) {
-        button(draft.allowAshore ? "Leaving crew ashore allowed" : "All crew must board", x, y + 56, width, () -> { draft.allowAshore = !draft.allowAshore; clearAndInit(); }, editable());
-        button(draft.crewCanDepart ? "Traveling crew may confirm" : "Operator confirmation required", x, y + 82, width, () -> { draft.crewCanDepart = !draft.crewCanDepart; clearAndInit(); }, editable());
+        rulesEntry = Math.clamp(rulesEntry, 0, 2);
+        switch (rulesEntry) {
+            case 0 -> button(draft.allowAshore ? "Leaving crew ashore allowed" : "All crew must board", x, y, width, () -> { draft.allowAshore = !draft.allowAshore; clearAndInit(); }, editable());
+            case 1 -> button(draft.crewCanDepart ? "Traveling crew may confirm" : "Operator confirmation required", x, y, width, () -> { draft.crewCanDepart = !draft.crewCanDepart; clearAndInit(); }, editable());
+            case 2 -> button(draft.shipRespawns ? "Ship respawns enabled" : "Ship respawns disabled", x, y, width, () -> { draft.shipRespawns = !draft.shipRespawns; clearAndInit(); }, editable());
+            default -> { }
+        }
     }
 
     private void readiness(int x, int y, int width) {
         component = clamp(component, draft.components.size());
-        button("Add component", x, y + 52, 112, () -> { draft.components.add(new Component("New component")); component = draft.components.size() - 1; clearAndInit(); }, editable());
         if (selectedComponent() == null) return;
         Component value = selectedComponent();
-        button("Previous", x + 116, y + 52, 70, () -> { component = Math.max(0, component - 1); clearAndInit(); }, component > 0);
-        button("Next", x + 190, y + 52, 70, () -> { component = Math.min(draft.components.size() - 1, component + 1); clearAndInit(); }, component + 1 < draft.components.size());
-        button("Delete", x + 264, y + 52, 70, () -> { draft.components.remove(component); component = clamp(component, draft.components.size()); clearAndInit(); }, editable());
-        input(x, y + 80, width, "Component label", value.label, v -> value.label = v);
-        button("Add required block", x, y + 108, 126, () -> { value.blocks.add(new RequiredBlock("minecraft:iron_block", 0, 0, 0)); block = value.blocks.size() - 1; clearAndInit(); }, editable());
-        block = clamp(block, value.blocks.size());
-        if (selectedBlock() == null) return;
-        RequiredBlock required = selectedBlock();
-        button("Previous", x + 130, y + 108, 70, () -> { block = Math.max(0, block - 1); clearAndInit(); }, block > 0);
-        button("Next", x + 204, y + 108, 70, () -> { block = Math.min(value.blocks.size() - 1, block + 1); clearAndInit(); }, block + 1 < value.blocks.size());
-        button("Remove", x + 278, y + 108, 70, () -> { value.blocks.remove(block); block = clamp(block, value.blocks.size()); clearAndInit(); }, editable());
-        input(x, y + 136, 200, "Required block ID", required.id, v -> required.id = v);
-        positionFields(x + 204, y + 136, required.position, "Block offset");
-    }
-
-    private void positionFields(int x, int y, Position position, String label) {
-        input(x, y, 80, label + " X", Integer.toString(position.x), v -> position.x = signed(v, position.x));
-        input(x + 84, y, 80, label + " Y", Integer.toString(position.y), v -> position.y = signed(v, position.y));
-        input(x + 168, y, 80, label + " Z", Integer.toString(position.z), v -> position.z = signed(v, position.z));
+        int half = Math.max(80, (width - 4) / 2);
+        input(x, y, half, "Component label", value.label, v -> value.label = v);
+        button("Delete component", x + half + 4, y + 9, width - half - 4, () -> { draft.components.remove(component); component = clamp(component, draft.components.size()); clearAndInit(); }, editable());
+        button("Engine Region: " + attachmentLabel(value.region, "Choose Region"), x, y + 27, width, () -> chooseComponentRegion(value), editable());
+        button("Recapture region", x, y + 51, width, () -> { value.blocks.clear(); clearAndInit(); }, editable() && value.region != null);
+        if (!value.blocks.isEmpty()) {
+            String baseline = (value.region == null ? "Legacy" : "Captured") + " baseline: " + value.blocks.size() + " block checks";
+            fieldLabels.add(new FieldLabel(baseline, x, y + 80, width));
+        }
     }
 
     private void choosePoint(Island island) {
-        pickSite(false, site -> {
+        pickSite(JourneyUi.SiteKind.POINT, site -> {
             island.point = site.id();
             island.dimension = site.dimension();
             island.pointRevision = site.revision();
@@ -195,21 +325,37 @@ final class JourneyEditorScreen extends Screen {
     }
 
     private void chooseRegion(Vessel vessel) {
-        pickSite(true, site -> {
+        pickSite(JourneyUi.SiteKind.REGION, site -> {
             vessel.region = site.id();
             vessel.regionRevision = site.revision();
         });
     }
 
-    private void pickSite(boolean region, Consumer<JourneyUi.Site> apply) {
-        if (state.sites().stream().noneMatch(site -> site.region() == region)) {
-            notice = "Create a Core " + (region ? "Region" : "Point") + " before assigning it.";
+    private void chooseContainer(Vessel vessel) {
+        pickSite(JourneyUi.SiteKind.CONTAINER, site -> vessel.chests.add(new JourneyConfig.Attachment(site.id(), site.revision())));
+    }
+
+    private void chooseRespawn(Vessel vessel) {
+        pickSite(JourneyUi.SiteKind.POINT, site -> vessel.respawnPoints.add(new JourneyConfig.Attachment(site.id(), site.revision())));
+    }
+
+    private void chooseComponentRegion(Component value) {
+        pickSite(JourneyUi.SiteKind.REGION, site -> {
+            value.region = new JourneyConfig.Attachment(site.id(), site.revision());
+            value.blocks.clear();
+        });
+    }
+
+    private void pickSite(JourneyUi.SiteKind kind, Consumer<JourneyUi.Site> apply) {
+        if (state.sites().stream().noneMatch(site -> site.kind() == kind)) {
+            notice = "Create a Core " + kind.name().toLowerCase(Locale.ROOT) + " before assigning it.";
             return;
         }
-        client.setScreen(new SitePicker(region, apply));
+        client.setScreen(new SitePicker(kind, apply));
     }
     private String pointLabel(String id) { return id.isBlank() ? "Choose Point" : id; }
     private String regionLabel(String id) { return id.isBlank() ? "Choose Region" : id; }
+    private String attachmentLabel(JourneyConfig.Attachment attachment, String empty) { return attachment == null ? empty : attachment.id(); }
     private String islandLabel(String id) { return draft.destinations.stream().filter(value -> value.id.equals(id)).map(value -> value.label).findFirst().orElse(id.isBlank() ? "Choose island" : id); }
     private String nextIsland(String current, String excluded) {
         var choices = draft.destinations.stream().filter(island -> !island.id.equals(excluded)).map(island -> island.id).toList();
@@ -238,13 +384,17 @@ final class JourneyEditorScreen extends Screen {
         notice = "";
     }
     private static String nextId(String prefix,List<String> existing) { int index=1;while(existing.contains(prefix+"_"+index))index++;return prefix+"_"+index; }
+    private String costLabel(Cost value) {
+        String item = value.item.equals(JourneyConfig.FOOD_POOL) ? "Food" : value.item;
+        return item + " " + value.count + " " + (value.unit.equals("stacks") ? "stacks" : "items");
+    }
     private int panelWidth() { return Math.min(FORM_WIDTH, width - 18); }
     private int panelLeft() { return (width - panelWidth()) / 2; }
-    private int panelTop() { return Math.max(8, (height - 320) / 2); }
-    private int footerY() { return Math.min(panelTop() + 284, height - 22); }
-    private int mapHeight() { return Math.max(1, footerY() - (panelTop() + 159)); }
-
-    private int formX(int x) { return panelLeft() + (x - panelLeft()) * panelWidth() / FORM_WIDTH; }
+    private int panelTop() { return Math.max(8, (height - 440) / 2); }
+    private int footerY() { return Math.max(panelTop() + 166, height - 24); }
+    private int contentHeight() { return Math.max(80, footerY() - (panelTop() + 45) - 5); }
+    private int sidebarWidth() { return Math.max(92, Math.min(190, panelWidth() / 4)); }
+    private int mapHeight() { return Math.max(1, footerY() - (panelTop() + 150)); }
 
     private boolean pending;
     private int pendingTicks;
@@ -263,9 +413,9 @@ final class JourneyEditorScreen extends Screen {
     }
     private boolean editable() { return state.editable() && draft.problem.isEmpty(); }
     private void input(int x, int y, int width, String hint, String value, java.util.function.Consumer<String> changed) {
-        int left = formX(x), fieldWidth = Math.max(1, formX(x + width) - left);
-        fieldLabels.add(new FieldLabel(hint, left, y, fieldWidth));
-        var field = addDrawableChild(new TextFieldWidget(textRenderer, left, y + 9, fieldWidth, 14, Text.literal(hint)));
+        int fieldWidth = Math.max(1, width);
+        fieldLabels.add(new FieldLabel(hint, x, y, fieldWidth));
+        var field = addDrawableChild(new TextFieldWidget(textRenderer, x, y + 9, fieldWidth, 14, Text.literal(hint)));
         field.setMaxLength(128);
         field.setText(value);
         field.setTooltip(Tooltip.of(Text.literal(hint)));
@@ -273,16 +423,21 @@ final class JourneyEditorScreen extends Screen {
         field.setChangedListener(changed);
     }
 
-    private void button(String label, int x, int y, int width, Runnable action, boolean active) {
-        if (form) {
-            width = formX(x + width) - formX(x);
-            x = formX(x);
-        }
+    private ButtonWidget button(String label, int x, int y, int width, Runnable action) {
+        return button(label, x, y, width, action, true);
+    }
+
+    private ButtonWidget button(String label, int x, int y, int width, Runnable action, boolean active) {
         String visible = textRenderer.trimToWidth(label, Math.max(1, width - 8));
         var widget = addDrawableChild(ButtonWidget.builder(Text.literal(visible), ignored -> action.run())
                 .dimensions(x, y, Math.max(1, width), 18).build());
         if (!visible.equals(label)) widget.setTooltip(Tooltip.of(Text.literal(label)));
         widget.active = active && editable() && !pending || label.equals("Close") || Page.of(label) != null;
+        return widget;
+    }
+
+    private static void markSelected(ButtonWidget button) {
+        button.setMessage(button.getMessage().copy().formatted(Formatting.GOLD));
     }
     private static int clamp(int value, int size) { return size == 0 ? 0 : Math.max(0, Math.min(value, size - 1)); }
     private static int bounded(String value, int min, int max, int fallback) { try { return Math.clamp(Integer.parseInt(value), min, max); } catch (NumberFormatException ignored) { return fallback; } }
@@ -296,14 +451,13 @@ final class JourneyEditorScreen extends Screen {
     private Island selectedIsland() { return draft.destinations.isEmpty() ? null : draft.destinations.get(destination); }
     private Route selectedRoute() { return draft.routes.isEmpty() ? null : draft.routes.get(route); }
     private Cost selectedCost() { Route value = selectedRoute(); return value == null || value.costs.isEmpty() ? null : value.costs.get(cost); }
-    private Position selectedStore() { return draft.vessel == null || draft.vessel.stores.isEmpty() ? null : draft.vessel.stores.get(store); }
     private Component selectedComponent() { return draft.components.isEmpty() ? null : draft.components.get(component); }
-    private RequiredBlock selectedBlock() { Component value = selectedComponent(); return value == null || value.blocks.isEmpty() ? null : value.blocks.get(block); }
 
     @Override public boolean mouseClicked(Click click, boolean doubled) {
         if (super.mouseClicked(click, doubled)) return true;
         if (editable() && !pending && page == Page.ISLANDS && selectedIsland() != null && click.button() == 0) {
-            int mapLeft = panelLeft() + 10, mapTop = panelTop() + 140, mapWidth = panelWidth() - 20, mapHeight = mapHeight();
+            int mapLeft = panelLeft() + sidebarWidth() + 6, mapTop = panelTop() + 150;
+            int mapWidth = panelWidth() - sidebarWidth() - 6, mapHeight = mapHeight();
             if (click.x() >= mapLeft && click.x() <= mapLeft + mapWidth && click.y() >= mapTop && click.y() <= mapTop + mapHeight) {
                 selectedIsland().x = (int) Math.round((click.x() - mapLeft) * MAP_X / mapWidth);
                 selectedIsland().y = (int) Math.round((click.y() - mapTop) * MAP_Y / mapHeight);
@@ -313,15 +467,28 @@ final class JourneyEditorScreen extends Screen {
         return false;
     }
 
+    @Override public boolean mouseScrolled(double mouseX, double mouseY, double horizontalAmount, double verticalAmount) {
+        if (mouseX < panelLeft() + sidebarWidth() && mouseY >= panelTop() + 45 && mouseY <= footerY()) {
+            int entries = sidebarEntries().size();
+            int rows = Math.max(1, (contentHeight() - 24) / 20);
+            int next = Math.clamp(sidebarOffset - (int) Math.signum(verticalAmount), 0, Math.max(0, entries - rows));
+            if (next != sidebarOffset) { sidebarOffset = next; clearAndInit(); }
+            return true;
+        }
+        return super.mouseScrolled(mouseX, mouseY, horizontalAmount, verticalAmount);
+    }
+
     @Override public void render(DrawContext context, int mouseX, int mouseY, float delta) {
         int panel = panelWidth(), left = panelLeft(), top = panelTop();
         context.drawGuiTexture(net.minecraft.client.gl.RenderPipelines.GUI_TEXTURED, net.minecraft.util.Identifier.ofVanilla("popup/background"), left - 6, top - 6, panel + 12, footerY() - top + 27);
         context.drawTextWithShadow(textRenderer, title, left, top + 5, 0xFFFFFFFF);
-        if (page == Page.ISLANDS) drawMap(context, left + 10, top + 140, panel - 20, mapHeight());
+        int sidebar = sidebarWidth();
+        context.fill(left + sidebar + 2, top + 45, left + sidebar + 3, footerY() - 4, 0xFF64716A);
+        if (page == Page.ISLANDS) drawMap(context, left + sidebar + 6, top + 150, panel - sidebar - 6, mapHeight());
         for (var label : fieldLabels) context.drawTextWithShadow(textRenderer, textRenderer.trimToWidth(label.text(), label.width()),
                 label.x(), label.y(), 0xFFBDCBC5);
-        String text = !notice.isBlank() ? notice : !state.editable() ? "Enable Chronicle editing to save." : page == Page.ISLANDS ? mapHint : "";
-        if (!text.isBlank()) context.drawTextWithShadow(textRenderer, Text.literal(textRenderer.trimToWidth(text, panel)), left, top + 43, 0xFFFFCC66);
+        String text = !notice.isBlank() ? notice : !state.editable() ? "Enable Chronicle editing to save." : "";
+        if (!text.isBlank()) context.drawTextWithShadow(textRenderer, Text.literal(textRenderer.trimToWidth(text, Math.max(1, panel - 165))), left + 160, top + 5, 0xFFFFCC66);
         super.render(context, mouseX, mouseY, delta);
     }
 
@@ -336,16 +503,66 @@ final class JourneyEditorScreen extends Screen {
     @Override public void tick() { if (pending && ++pendingTicks > 200) { pending=false; notice="The server did not answer. Reopen the editor before retrying."; clearAndInit(); } }
     @Override public void close() { client.setScreen(parent); }
 
+    /** Keeps every route cost reachable without squeezing a long list into the editor pane. */
+    private final class CostPicker extends Screen {
+        private final Route route;
+        private int offset;
+
+        CostPicker(Route route) {
+            super(Text.literal("Select item cost"));
+            this.route = route;
+        }
+
+        @Override protected void init() {
+            int panel = Math.min(360, width - 20);
+            int x = (width - panel) / 2;
+            int y = Math.max(12, (height - 274) / 2);
+            int rows = Math.max(1, Math.min(8, (height - y - 100) / 20));
+            offset = Math.clamp(offset, 0, Math.max(0, route.costs.size() - rows));
+            for (int index = 0; index < rows && offset + index < route.costs.size(); index++) {
+                int selected = offset + index;
+                Cost entry = route.costs.get(selected);
+                Text label = Text.literal((selected == cost ? "* " : "") + costLabel(entry));
+                var choice = addDrawableChild(ButtonWidget.builder(Text.literal(textRenderer.trimToWidth(label.getString(), panel - 8)), ignored -> {
+                    cost = selected;
+                    close();
+                }).dimensions(x, y + 28 + index * 20, panel, 18).build());
+                choice.setTooltip(Tooltip.of(label));
+            }
+            if (route.costs.size() > rows) {
+                int navigationY = y + 28 + rows * 20;
+                addDrawableChild(ButtonWidget.builder(Text.literal("Scroll up"), ignored -> {
+                    offset = Math.max(0, offset - rows);
+                    clearAndInit();
+                }).dimensions(x, navigationY, panel / 2 - 2, 18).build()).active = offset > 0;
+                addDrawableChild(ButtonWidget.builder(Text.literal("Scroll down"), ignored -> {
+                    offset = Math.min(route.costs.size() - rows, offset + rows);
+                    clearAndInit();
+                }).dimensions(x + panel / 2 + 2, navigationY, panel - panel / 2 - 2, 18).build()).active = offset + rows < route.costs.size();
+            }
+            addDrawableChild(ButtonWidget.builder(Text.literal("Back"), ignored -> close())
+                    .dimensions(x, height - 26, panel, 18).build());
+        }
+
+        @Override public void render(DrawContext context, int mouseX, int mouseY, float delta) {
+            context.drawCenteredTextWithShadow(textRenderer, title, width / 2, Math.max(12, (height - 274) / 2) + 6, 0xFFFFFFFF);
+            super.render(context, mouseX, mouseY, delta);
+        }
+
+        @Override public void close() { client.setScreen(JourneyEditorScreen.this); }
+        @Override public boolean shouldPause() { return false; }
+    }
+
     /** A filterable picker avoids cycling through large Core point and Region catalogues. */
     private final class SitePicker extends Screen {
         private final Consumer<JourneyUi.Site> apply;
-        private final boolean region;
+        private final JourneyUi.SiteKind kind;
         private String query = "";
         private int offset;
 
-        SitePicker(boolean region, Consumer<JourneyUi.Site> apply) {
-            super(Text.literal("Choose Core " + (region ? "Region" : "Point")));
-            this.region = region;
+        SitePicker(JourneyUi.SiteKind kind, Consumer<JourneyUi.Site> apply) {
+            super(Text.literal("Choose Core " + kind.name().toLowerCase(Locale.ROOT)));
+            this.kind = kind;
             this.apply = apply;
         }
 
@@ -360,7 +577,7 @@ final class JourneyEditorScreen extends Screen {
             filter.setChangedListener(value -> { query = value; offset = 0; clearAndInit(); });
             setInitialFocus(filter);
             String needle = query.toLowerCase(Locale.ROOT);
-            var matches = state.sites().stream().filter(site -> site.region() == region)
+            var matches = state.sites().stream().filter(site -> site.kind() == kind)
                     .filter(site -> (site.id() + " " + site.dimension()).toLowerCase(Locale.ROOT).contains(needle)).toList();
             int rows = Math.max(1, Math.min(8, (height - y - 100) / 20));
             offset = Math.clamp(offset, 0, Math.max(0, matches.size() - rows));
@@ -398,6 +615,7 @@ final class JourneyEditorScreen extends Screen {
     }
 
     private record FieldLabel(String text, int x, int y, int width) {}
+    private enum RoutePane { ROUTE, COSTS, DISCOVERY }
     private enum Page { ISLANDS("Islands"), ROUTES("Routes"), VESSEL("Vessel"), RULES("Rules"), READINESS("Readiness"); final String label; Page(String label) { this.label = label; } static Page of(String label) { for (Page page : values()) if (page.label.equals(label)) return page; return null; } }
     private static final class Draft {
         final List<Island> destinations = new ArrayList<>();
@@ -406,6 +624,7 @@ final class JourneyEditorScreen extends Screen {
         Vessel vessel;
         boolean allowAshore;
         boolean crewCanDepart;
+        boolean shipRespawns;
         String problem = "";
 
         static Draft read(String json) {
@@ -435,6 +654,7 @@ final class JourneyEditorScreen extends Screen {
             }
             for (var entry : config.requiredComponents()) {
                 var component = new Component(entry.label());
+                component.region = entry.region();
                 for (var block : entry.blocks()) {
                     var offset = block.offset();
                     component.blocks.add(new RequiredBlock(block.block(), offset.x(), offset.y(), offset.z()));
@@ -445,9 +665,12 @@ final class JourneyEditorScreen extends Screen {
                 var value = config.vessel();
                 draft.vessel = new Vessel(value.name(), value.initialDestination(), value.region(), value.regionRevision());
                 for (var offset : value.stores()) draft.vessel.stores.add(new Position(offset.x(), offset.y(), offset.z()));
+                draft.vessel.chests.addAll(value.chests());
+                draft.vessel.respawnPoints.addAll(value.respawnPoints());
             }
             draft.allowAshore = config.allowAshore();
             draft.crewCanDepart = config.crewCanDepart();
+            draft.shipRespawns = config.shipRespawns();
             return draft;
         }
 
@@ -470,11 +693,11 @@ final class JourneyEditorScreen extends Screen {
             var required = new ArrayList<JourneyConfig.Component>();
             for (var component : components) {
                 var blocks = component.blocks.stream().map(block -> new JourneyConfig.RequiredBlock(position(block.position), block.id.trim())).toList();
-                required.add(new JourneyConfig.Component(component.label.trim(), blocks));
+                required.add(new JourneyConfig.Component(component.label.trim(), blocks, component.region));
             }
             var registration = vessel == null ? null : new JourneyConfig.Vessel(vessel.name.trim(), vessel.initial.trim(), vessel.region,
-                    vessel.regionRevision, vessel.stores.stream().map(Draft::position).toList());
-            return new String(new JourneyConfig(islands, paths, required, registration, allowAshore, crewCanDepart).encode(), StandardCharsets.UTF_8);
+                    vessel.regionRevision, vessel.stores.stream().map(Draft::position).toList(), vessel.chests, vessel.respawnPoints);
+            return new String(new JourneyConfig(islands, paths, required, registration, allowAshore, crewCanDepart, shipRespawns).encode(), StandardCharsets.UTF_8);
         }
 
         private static BlockPosition position(Position position) {
@@ -496,8 +719,8 @@ final class JourneyEditorScreen extends Screen {
             this.basis = basis;
         }
     }
-    private static final class Vessel { String name,initial,region; long regionRevision; final List<Position> stores=new ArrayList<>(); Vessel(String name,String initial,String region,long revision){this.name=name;this.initial=initial;this.region=region;regionRevision=revision;} }
-    private static final class Component { String label; final List<RequiredBlock> blocks=new ArrayList<>(); Component(String label){this.label=label;} }
+    private static final class Vessel { String name,initial,region; long regionRevision; final List<Position> stores=new ArrayList<>(); final List<JourneyConfig.Attachment> chests=new ArrayList<>(); final List<JourneyConfig.Attachment> respawnPoints=new ArrayList<>(); Vessel(String name,String initial,String region,long revision){this.name=name;this.initial=initial;this.region=region;regionRevision=revision;} }
+    private static final class Component { String label; JourneyConfig.Attachment region; final List<RequiredBlock> blocks=new ArrayList<>(); Component(String label){this.label=label;} }
     private static final class RequiredBlock { String id; final Position position; RequiredBlock(String id,int x,int y,int z){this.id=id;position=new Position(x,y,z);} }
     private static final class Position { int x,y,z; Position(int x,int y,int z){this.x=x;this.y=y;this.z=z;} }
 }

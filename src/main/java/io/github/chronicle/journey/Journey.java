@@ -191,7 +191,7 @@ public final class Journey implements ModInitializer {
             }
             VesselReadiness.requireReady(evidence.source(), components);
             var costs = VesselSupplies.costs(selectedRoute, passengers);
-            var stores = stores(config, bounds, fuel, costs.isEmpty());
+            var stores = stores(server, config, bounds, fuel, costs.isEmpty());
             var supplies = VesselSupplies.quote(server, evidence, costs, stores);
             var draft = prepare(journal, setup, selectedRoute, supplies, stores, passengers);
             String quote = costs.isEmpty() ? "Free route." : "Arrival cost: " + costs.entrySet().stream()
@@ -230,17 +230,19 @@ public final class Journey implements ModInitializer {
         return registeredDock(server, config).sourceFor(route);
     }
 
-    static List<Integer> stores(JourneyConfig config, AreaBounds bounds, BlockPos fuel, boolean free) {
+    static List<Integer> stores(MinecraftServer server, JourneyConfig config, AreaBounds bounds, BlockPos fuel, boolean free) {
         if (config.vessel() == null) return fuel == null ? List.of() : List.of(VesselSupplies.cell(bounds, fuel));
         if (free) return List.of();
-        return config.vessel().stores().stream().map(offset -> VesselSupplies.offsetCell(bounds, offset)).toList();
+        return VesselSites.storeCells(VesselSites.sites(server), config.vessel(), bounds);
     }
 
     static VesselInspection.Result inspect(MinecraftServer server, JourneyConfig config, JourneyConfig.Route route, AreaBounds bounds,
                                                     PassengerManifest passengers) {
         String hold = RuntimeHolds.reason(server);
         if (hold != null) throw new IllegalStateException("Resolve the Chronicle hold before inspecting: " + hold);
-        return VesselInspection.inspect(server, config, AuthoringRuntime.get(server).service().state().sites(), route, bounds,
+        var sites = VesselSites.sites(server);
+        if (config.vessel() != null) VesselSites.validate(sites, config, bounds);
+        return VesselInspection.inspect(server, config, sites, route, bounds,
                 passengers == null ? Set.of() : passengers.travelerIds());
     }
 
@@ -272,7 +274,11 @@ public final class Journey implements ModInitializer {
         var live = inspect(server, setup.config(), route, bounds, passengers);
         VesselReadiness.requireReady(live.source(), setup.config().requiredComponents());
         if (!draft.source().equals(live.source())) throw new IllegalStateException("Source vessel or cargo changed since preparation.");
-        draft.verify(VesselSupplies.quote(server, live, VesselSupplies.costs(route, passengers), draft.stores()).evidence());
+        var costs = VesselSupplies.costs(route, passengers);
+        if (setup.config().vessel() != null && !stores(server, setup.config(), bounds, null, costs.isEmpty()).equals(draft.stores())) {
+            throw new IllegalStateException("The ship's supply stores changed. Review a new passage.");
+        }
+        draft.verify(VesselSupplies.quote(server, live, costs, draft.stores()).evidence());
     }
 
     static TransferJournal.Prepared prepare(TransferJournal journal, Setup setup, JourneyConfig.Route route, VesselSupplies.Quote supplies,
@@ -428,6 +434,11 @@ public final class Journey implements ModInitializer {
         return setup;
     }
 
+    static JourneyConfig activeConfig(MinecraftServer server) {
+        var setup = SETUPS.get(server);
+        return setup == null ? null : setup.config();
+    }
+
     static TransferJournal requireJournal(MinecraftServer server) {
         TransferJournal journal = JOURNALS.get(server);
         if (journal == null) throw new IllegalStateException("Journey transfer journal is unavailable. Check the server log.");
@@ -486,8 +497,9 @@ public final class Journey implements ModInitializer {
         var journal = requireJournal(server);
         journal.requireEmpty();
         var bytes = edited.encode();
+        var validated = JourneyConfig.decode(bytes);
         setup.storage().save(bytes);
-        var replacement = new Setup(edited, TransferJournal.fingerprint(bytes), "", setup.storage());
+        var replacement = new Setup(validated, TransferJournal.fingerprint(bytes), "", setup.storage());
         SETUPS.put(server, replacement);
         return replacement;
     }

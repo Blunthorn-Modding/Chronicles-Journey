@@ -214,7 +214,7 @@ final class JourneyNavigation {
                 condition.add(problems.isEmpty() ? component.label() + " ready" : problems.getFirst());
             }
             var costs = VesselSupplies.costs(route, manifest);
-            stores = Journey.stores(config, bounds, null, costs.isEmpty());
+            stores = Journey.stores(server, config, bounds, null, costs.isEmpty());
             quote = VesselSupplies.preview(server, evidence, costs, stores);
             VesselReadiness.requireReady(evidence.source(), config.requiredComponents());
             manifest.requireBoardingPolicy(config.allowAshore());

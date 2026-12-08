@@ -48,6 +48,7 @@ final class VesselInspection {
             throw new IllegalArgumentException("Choose a vessel Region in the route's source world.");
         }
         AreaBounds target = translate(source, point(from, sites), point(to, sites));
+        VesselTransfer.requireUnbound(server, source, target);
         ServerWorld sourceWorld = loadedWorld(server, source);
         ServerWorld targetWorld = loadedWorld(server, target);
         AreaWorldPolicies.validate(server, source);
@@ -226,7 +227,7 @@ final class VesselInspection {
         return BlockPos.ofFloored(point.x(), point.y(), point.z());
     }
 
-    private static BlockPos position(BlockPosition pos) {
+    static BlockPos position(BlockPosition pos) {
         return new BlockPos(pos.x(), pos.y(), pos.z());
     }
 

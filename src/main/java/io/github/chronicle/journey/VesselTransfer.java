@@ -6,6 +6,7 @@ import com.mojang.serialization.JsonOps;
 import io.github.chronicle.core.areas.AreaBounds;
 import io.github.chronicle.core.areas.AreaCell;
 import io.github.chronicle.core.areas.AreaSnapshot;
+import io.github.chronicle.core.authoring.AuthoringSite;
 import io.github.chronicle.core.campaign.SessionPhase;
 import io.github.chronicle.core.server.AreaChanges;
 import io.github.chronicle.core.server.AreaWorldPolicies;
@@ -30,6 +31,7 @@ import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.world.ServerWorld;
 import net.minecraft.util.WorldSavePath;
 import net.minecraft.util.math.BlockPos;
+import net.minecraft.util.math.Vec3d;
 
 /** Dedicated-server transfer checkpoints for a vessel made of unbound vanilla blocks. */
 final class VesselTransfer {
@@ -72,9 +74,31 @@ final class VesselTransfer {
     private static void requireFixture(MinecraftServer server) {
         var loader = FabricLoader.getInstance();
         if (loader.isModLoaded("quiet_below") || loader.isModLoaded("last_council")
-                || !ChestAuthoring.service(server).state().bindings().isEmpty()
                 || !MapSiteAssignments.bindings(server).isEmpty() || !AreaChanges.catalog(server).areas().isEmpty()) {
-            throw new IllegalStateException("Use a Journey-only fixture without bound chests, map assignments or saved Areas.");
+            throw new IllegalStateException("Use a Journey-only fixture without map assignments or saved Areas.");
+        }
+    }
+
+    static void requireUnbound(MinecraftServer server, AreaBounds source, AreaBounds landing) {
+        for (var binding : ChestAuthoring.service(server).state().bindings().values()) {
+            String dimension;
+            Vec3d center;
+            if (binding.typed()) {
+                var target = binding.directTarget();
+                dimension = target.dimension();
+                center = new Vec3d(target.x() + .5, target.y() + .5, target.z() + .5);
+            } else {
+                var site = VesselSites.sites(server).get(binding.anchorId());
+                if (!(site instanceof AuthoringSite.Anchor anchor) || anchor.revision() != binding.anchorRevision()) {
+                    throw new IllegalStateException("Resolve the stale Core chest binding " + binding.id() + " before moving the ship.");
+                }
+                dimension = anchor.dimension();
+                center = Vec3d.ofCenter(VesselInspection.position(anchor.position()));
+            }
+            if ((source.dimension().equals(dimension) && VesselInspection.box(source).contains(center))
+                    || (landing.dimension().equals(dimension) && VesselInspection.box(landing).contains(center))) {
+                throw new IllegalStateException("Core loot chest " + binding.id() + " must stay outside the ship and landing footprints. Mark onboard supplies with a Core chest or barrel Block site.");
+            }
         }
     }
 
@@ -124,6 +148,7 @@ final class VesselTransfer {
         var source = draft.source();
         var before = draft.landingBefore();
         var after = draft.landingAfter();
+        requireUnbound(server, source.bounds(), before.bounds());
         boolean placing = draft.stage() == TransferJournal.Stage.PLACING;
         boolean arriving = draft.stage() == TransferJournal.Stage.ARRIVING;
         Set<UUID> travelers = manifest == null ? Set.of() : manifest.travelerIds();

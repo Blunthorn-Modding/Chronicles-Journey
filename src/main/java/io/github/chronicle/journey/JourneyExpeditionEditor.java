@@ -61,8 +61,10 @@ final class JourneyExpeditionEditor {
             var sites = AuthoringRuntime.get(server).service().state().sites();
             var journal = Journey.requireJournal(server);
             journal.requireEmpty();
-            validate(draft, sites, journal.current());
-            var saved = Journey.saveSetup(server, state.revision(), draft);
+            var evidence = journal.current();
+            var captured = VesselSites.capture(server, draft, setup.config(), evidence);
+            validate(captured, sites, evidence);
+            var saved = Journey.saveSetup(server, state.revision(), captured);
             view = view(server, state.token(), saved, "Expedition saved.");
             EDITORS.put(player.networkHandler, view);
         } catch (IllegalArgumentException | IllegalStateException | IOException failure) {
@@ -111,10 +113,14 @@ final class JourneyExpeditionEditor {
     private static JourneyUi.Editor view(MinecraftServer server, UUID token, Journey.Setup setup, String notice) {
         var config = setup.config() == null ? JourneyConfig.empty() : setup.config();
         var sites = AuthoringRuntime.get(server).service().state().sites().values().stream()
-                .filter(site -> site instanceof AuthoringSite.Location || site instanceof AuthoringSite.Region)
+                .filter(site -> !(site instanceof AuthoringSite.Anchor anchor) || VesselSites.container(anchor))
                 .filter(site -> site.dimension().length() <= 128)
                 .sorted(Comparator.comparing(AuthoringSite::id))
-                .map(site -> new JourneyUi.Site(site.id(), site.dimension(), site.revision(), site instanceof AuthoringSite.Region)).toList();
+                .map(site -> new JourneyUi.Site(site.id(), site.dimension(), site.revision(), switch (site) {
+                    case AuthoringSite.Location ignored -> JourneyUi.SiteKind.POINT;
+                    case AuthoringSite.Region ignored -> JourneyUi.SiteKind.REGION;
+                    case AuthoringSite.Anchor ignored -> JourneyUi.SiteKind.CONTAINER;
+                })).toList();
         return new JourneyUi.Editor(token, setup.configHash(), new String(config.encode(), StandardCharsets.UTF_8), sites, notice, true);
     }
 

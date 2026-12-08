@@ -8,7 +8,8 @@ This repository builds `chronicle_journey`. Common source lives under
 | `Journey.java`, `JourneyConfig.java` | Scenario registration and prepared routes/destinations |
 | `JourneyExpeditionEditor.java`, `JourneyUi.java` | Operator setup, revision-checked configuration saves, and bounded client payloads |
 | `JourneyNavigation.java`, `JourneyChartScreen.java`, `JourneyEditorScreen.java` | Filtered navigation table, reviewed passage and organizer editing screens |
-| `VesselRegistration.java` | Authored vessel and supply store offsets, resolved against the last committed arrival |
+| `VesselRegistration.java`, `VesselSites.java` | Current hull, revisioned Core chest and Point bindings, and capture of multiblock readiness Regions |
+| `JourneyRespawns.java`, `ShipRespawnMixin.java` | Resolve attached ship Points for Core's manual and role respawn policies at the current dock |
 | `VesselInspection.java`, `VesselSupplies.java` | Footprint checks, inventory quotes and deterministic debit in the prepared destination snapshot |
 | `VesselReadiness.java` | Required component patterns checked against the live source snapshot |
 | `RouteDiscovery.java` | Shared chart and departure availability from durable Core book Event completions |
@@ -26,3 +27,8 @@ carries only known destinations, routes and the live passage projection. The
 editor sends the full authored graph to authorized organizers. A review holds
 only a configuration revision, manifest and snapshot fingerprints until the
 server verifies them and prepares the durable transfer.
+
+Journey stores each attached Core site's ID and revision with the hull origin at
+registration. The transfer journal supplies the hull's latest completed position.
+Supply lookups, captured engine patterns and death respawns use that position.
+Core keeps ownership of role assignments and per-player respawn preferences.

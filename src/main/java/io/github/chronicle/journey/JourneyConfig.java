@@ -21,7 +21,7 @@ import java.util.Set;
 
 /** Authored expedition definitions. Live vessel state belongs to the transfer journal. */
 record JourneyConfig(Map<String, Destination> destinations, List<Route> routes, List<Component> requiredComponents,
-                     Vessel vessel, boolean allowAshore, boolean crewCanDepart) {
+                     Vessel vessel, boolean allowAshore, boolean crewCanDepart, boolean shipRespawns) {
     static final int MAX_BYTES = 128 * 1024;
     /** Reserved route-cost selector for ordinary consumable food. */
     static final String FOOD_POOL = "#c:foods";
@@ -35,7 +35,12 @@ record JourneyConfig(Map<String, Destination> destinations, List<Route> routes, 
     }
 
     JourneyConfig(Map<String, Destination> destinations, List<Route> routes, List<Component> requiredComponents, Vessel vessel) {
-        this(destinations, routes, requiredComponents, vessel, true, false);
+        this(destinations, routes, requiredComponents, vessel, true, false, false);
+    }
+
+    JourneyConfig(Map<String, Destination> destinations, List<Route> routes, List<Component> requiredComponents,
+                  Vessel vessel, boolean allowAshore, boolean crewCanDepart) {
+        this(destinations, routes, requiredComponents, vessel, allowAshore, crewCanDepart, false);
     }
 
     record Destination(String id, String label, String dimension, String landingPoint, long pointRevision, int x, int y) {
@@ -64,15 +69,26 @@ record JourneyConfig(Map<String, Destination> destinations, List<Route> routes, 
     record Cost(String item, int count, boolean stacks, Basis basis) {}
     record Discovery(String event, String book) {}
 
-    record Component(String label, List<RequiredBlock> blocks) { Component { blocks = List.copyOf(blocks); } }
+    record Component(String label, List<RequiredBlock> blocks, Attachment region) {
+        Component { blocks = List.copyOf(blocks); }
+        Component(String label, List<RequiredBlock> blocks) { this(label, blocks, null); }
+    }
     record RequiredBlock(BlockPosition offset, String block) {}
-
-    record Vessel(String name, String initialDestination, String region, long regionRevision, List<BlockPosition> stores) {
-        static final int MAX_STORES = 16;
-        Vessel { stores = List.copyOf(stores); }
+    record Attachment(String id, long revision, BlockPosition origin) {
+        Attachment(String id, long revision) { this(id, revision, null); }
     }
 
-    static JourneyConfig empty() { return new JourneyConfig(Map.of(), List.of(), List.of(), null, true, false); }
+    record Vessel(String name, String initialDestination, String region, long regionRevision, List<BlockPosition> stores,
+                  List<Attachment> chests, List<Attachment> respawnPoints) {
+        static final int MAX_STORES = 16;
+        static final int MAX_RESPAWN_POINTS = 32;
+        Vessel { stores = List.copyOf(stores); chests = List.copyOf(chests); respawnPoints = List.copyOf(respawnPoints); }
+        Vessel(String name, String initialDestination, String region, long regionRevision, List<BlockPosition> stores) {
+            this(name, initialDestination, region, regionRevision, stores, List.of(), List.of());
+        }
+    }
+
+    static JourneyConfig empty() { return new JourneyConfig(Map.of(), List.of(), List.of(), null, true, false, false); }
 
     static JourneyConfig decode(byte[] bytes) {
         if (bytes.length == 0 || bytes.length > MAX_BYTES) throw new IllegalArgumentException("Journey configuration must contain 1 to 131,072 bytes.");
@@ -80,12 +96,13 @@ record JourneyConfig(Map<String, Destination> destinations, List<Route> routes, 
         try { text = StandardCharsets.UTF_8.newDecoder().decode(ByteBuffer.wrap(bytes)).toString(); }
         catch (CharacterCodingException badEncoding) { throw new IllegalArgumentException("Journey configuration must be UTF-8.", badEncoding); }
         JsonObject json = BookConfig.strictObject(text);
-        int schema = (int) integer(json.get("schema"), "schema", 1, 7);
+        int schema = (int) integer(json.get("schema"), "schema", 1, 8);
         boolean editor = schema >= 5;
         JsonObject root = switch (schema) {
             case 1 -> object(json, "configuration", "schema", "destinations", "routes");
             case 4 -> object(json, "configuration", "schema", "destinations", "routes", "requiredComponents", "vessel");
             case 5, 6, 7 -> object(json, "configuration", "schema", "destinations", "routes", "requiredComponents", "vessel", "allowAshore", "crewCanDepart");
+            case 8 -> object(json, "configuration", "schema", "destinations", "routes", "requiredComponents", "vessel", "allowAshore", "crewCanDepart", "shipRespawns");
             default -> object(json, "configuration", "schema", "destinations", "routes", "requiredComponents");
         };
 
@@ -120,14 +137,14 @@ record JourneyConfig(Map<String, Destination> destinations, List<Route> routes, 
             if (routes.stream().anyMatch(route -> route.id().equals(id))) throw new IllegalArgumentException("Duplicate route: " + id);
             routes.add(new Route(id, from, to, editor ? distance(row) : 1, costs(row, schema), gated ? discovery(row.get("discovery")) : null));
         }
-        Vessel vessel = schema == 4 ? vessel(root.get("vessel"), destinations) : editor ? nullableVessel(root.get("vessel"), destinations) : null;
-        return new JourneyConfig(destinations, routes, schema == 1 ? List.of() : components(root), vessel,
-                editor ? bool(root, "allowAshore") : true, editor && bool(root, "crewCanDepart"));
+        Vessel vessel = schema == 4 ? vessel(root.get("vessel"), destinations, schema) : editor ? nullableVessel(root.get("vessel"), destinations, schema) : null;
+        return new JourneyConfig(destinations, routes, schema == 1 ? List.of() : components(root, schema), vessel,
+                editor ? bool(root, "allowAshore") : true, editor && bool(root, "crewCanDepart"), schema >= 8 && bool(root, "shipRespawns"));
     }
 
     byte[] encode() {
         var root = new JsonObject();
-        root.addProperty("schema", 7);
+        root.addProperty("schema", 8);
         var destinationsJson = new JsonArray();
         for (Destination destination : destinations.values()) {
             var row = new JsonObject();
@@ -162,11 +179,11 @@ record JourneyConfig(Map<String, Destination> destinations, List<Route> routes, 
                 block.addProperty("x", required.offset().x()); block.addProperty("y", required.offset().y());
                 block.addProperty("z", required.offset().z()); block.addProperty("block", required.block()); blocks.add(block);
             }
-            row.add("blocks", blocks); componentsJson.add(row);
+            row.add("blocks", blocks); row.add("region", component.region() == null ? JsonNull.INSTANCE : encodeAttachment(component.region())); componentsJson.add(row);
         }
         root.add("requiredComponents", componentsJson);
         root.add("vessel", vessel == null ? JsonNull.INSTANCE : encodeVessel(vessel));
-        root.addProperty("allowAshore", allowAshore); root.addProperty("crewCanDepart", crewCanDepart);
+        root.addProperty("allowAshore", allowAshore); root.addProperty("crewCanDepart", crewCanDepart); root.addProperty("shipRespawns", shipRespawns);
         byte[] encoded = root.toString().getBytes(StandardCharsets.UTF_8);
         if (encoded.length > MAX_BYTES) throw new IllegalStateException("Journey configuration exceeds 131,072 bytes.");
         return encoded;
@@ -179,7 +196,22 @@ record JourneyConfig(Map<String, Destination> destinations, List<Route> routes, 
         for (BlockPosition position : vessel.stores()) {
             var store = new JsonObject(); store.addProperty("x", position.x()); store.addProperty("y", position.y()); store.addProperty("z", position.z()); stores.add(store);
         }
-        row.add("stores", stores); return row;
+        row.add("stores", stores); row.add("chests", encodeAttachments(vessel.chests())); row.add("respawnPoints", encodeAttachments(vessel.respawnPoints())); return row;
+    }
+
+    private static JsonArray encodeAttachments(List<Attachment> attachments) {
+        var result = new JsonArray();
+        for (Attachment attachment : attachments) result.add(encodeAttachment(attachment));
+        return result;
+    }
+
+    private static JsonObject encodeAttachment(Attachment attachment) {
+        var row = new JsonObject(); row.addProperty("id", attachment.id()); row.addProperty("revision", attachment.revision());
+        if (attachment.origin() == null) row.add("origin", JsonNull.INSTANCE);
+        else {
+            var origin = new JsonObject(); origin.addProperty("x", attachment.origin().x()); origin.addProperty("y", attachment.origin().y()); origin.addProperty("z", attachment.origin().z()); row.add("origin", origin);
+        }
+        return row;
     }
 
     private static List<Cost> costs(JsonObject row, int schema) {
@@ -202,9 +234,11 @@ record JourneyConfig(Map<String, Destination> destinations, List<Route> routes, 
         return List.copyOf(costs);
     }
 
-    private static Vessel nullableVessel(JsonElement entry, Map<String, Destination> destinations) { return entry == null || entry.isJsonNull() ? null : vessel(entry, destinations); }
-    private static Vessel vessel(JsonElement entry, Map<String, Destination> destinations) {
-        JsonObject row = object(entry, "vessel", "name", "initialDestination", "region", "regionRevision", "stores");
+    private static Vessel nullableVessel(JsonElement entry, Map<String, Destination> destinations, int schema) { return entry == null || entry.isJsonNull() ? null : vessel(entry, destinations, schema); }
+    private static Vessel vessel(JsonElement entry, Map<String, Destination> destinations, int schema) {
+        JsonObject row = schema >= 8
+                ? object(entry, "vessel", "name", "initialDestination", "region", "regionRevision", "stores", "chests", "respawnPoints")
+                : object(entry, "vessel", "name", "initialDestination", "region", "regionRevision", "stores");
         String initial = siteId(row, "initialDestination");
         if (!destinations.containsKey(initial)) throw new IllegalArgumentException("The vessel needs a configured initial destination.");
         var stores = new ArrayList<BlockPosition>();
@@ -213,25 +247,51 @@ record JourneyConfig(Map<String, Destination> destinations, List<Route> routes, 
             if (stores.contains(position)) throw new IllegalArgumentException("Repeated Journey supply store position.");
             stores.add(position);
         }
-        return new Vessel(string(row, "name", 80), initial, siteId(row, "region"), integer(row.get("regionRevision"), "regionRevision", 1, Long.MAX_VALUE), stores);
+        List<Attachment> chests = schema >= 8 ? attachments(row, "chests", Vessel.MAX_STORES - stores.size()) : List.of();
+        List<Attachment> respawnPoints = schema >= 8 ? attachments(row, "respawnPoints", Vessel.MAX_RESPAWN_POINTS) : List.of();
+        return new Vessel(string(row, "name", 80), initial, siteId(row, "region"), integer(row.get("regionRevision"), "regionRevision", 1, Long.MAX_VALUE), stores, chests, respawnPoints);
+    }
+
+    private static List<Attachment> attachments(JsonObject row, String name, int maximum) {
+        var result = new ArrayList<Attachment>(); var ids = new HashSet<String>();
+        for (JsonElement entry : array(row, name, maximum)) {
+            JsonObject attachment = object(entry, name + " attachment", "id", "revision", "origin");
+            String id = siteId(attachment, "id");
+            if (!ids.add(id)) throw new IllegalArgumentException("Repeated Journey " + name + " attachment: " + id);
+            JsonElement value = attachment.get("origin");
+            BlockPosition origin = value.isJsonNull() ? null : absolutePosition(object(value, name + " origin", "x", "y", "z"));
+            result.add(new Attachment(id, integer(attachment.get("revision"), "revision", 1, Long.MAX_VALUE), origin));
+        }
+        return List.copyOf(result);
     }
 
     private static Discovery discovery(JsonElement entry) { JsonObject row = object(entry, "route discovery", "event", "book"); return new Discovery(namespacedId(row, "event"), namespacedId(row, "book")); }
-    private static List<Component> components(JsonObject root) {
+    private static List<Component> components(JsonObject root, int schema) {
         var result = new ArrayList<Component>(); var labels = new HashSet<String>();
         for (JsonElement entry : array(root, "requiredComponents", 16)) {
-            JsonObject row = object(entry, "required component", "label", "blocks"); String label = string(row, "label", 80);
+            JsonObject row = schema >= 8
+                    ? object(entry, "required component", "label", "blocks", "region")
+                    : object(entry, "required component", "label", "blocks"); String label = string(row, "label", 80);
             if (!labels.add(label)) throw new IllegalArgumentException("Duplicate Journey component label: " + label);
             var blocks = new ArrayList<RequiredBlock>(); var offsets = new HashSet<BlockPosition>();
-            for (JsonElement value : array(row, "blocks", 64)) {
+            for (JsonElement value : array(row, "blocks", schema >= 8 ? 512 : 64)) {
                 JsonObject block = object(value, "required block", "x", "y", "z", "block");
                 var offset = new BlockPosition(offset(block, "x"), offset(block, "y"), offset(block, "z"));
                 if (!offsets.add(offset)) throw new IllegalArgumentException("Repeated block position for component " + label + ".");
                 blocks.add(new RequiredBlock(offset, namespacedId(block, "block")));
             }
-            if (blocks.isEmpty()) throw new IllegalArgumentException("Component " + label + " needs at least one block."); result.add(new Component(label, blocks));
+            Attachment region = schema >= 8 ? singleAttachment(row.get("region"), "component region") : null;
+            if (blocks.isEmpty() && region == null) throw new IllegalArgumentException("Component " + label + " needs at least one block or a region.");
+            result.add(new Component(label, blocks, region));
         }
         return List.copyOf(result);
+    }
+
+    private static Attachment singleAttachment(JsonElement value, String name) {
+        if (value.isJsonNull()) return null;
+        JsonObject row = object(value, name, "id", "revision", "origin");
+        BlockPosition origin = row.get("origin").isJsonNull() ? null : absolutePosition(object(row.get("origin"), name + " origin", "x", "y", "z"));
+        return new Attachment(siteId(row, "id"), integer(row.get("revision"), "revision", 1, Long.MAX_VALUE), origin);
     }
 
     private static int legacyX(int index) { return 100 + (index % 6) * 160; }
@@ -239,6 +299,11 @@ record JourneyConfig(Map<String, Destination> destinations, List<Route> routes, 
     private static int coordinate(JsonObject row, String name) { return (int) integer(row.get(name), name, 0, 1000); }
     private static int distance(JsonObject row) { return (int) integer(row.get("distance"), "distance", 1, 1000); }
     private static int offset(JsonObject row, String axis) { return (int) integer(row.get(axis), axis, 0, AreaBounds.MAX_AXIS - 1); }
+    private static BlockPosition absolutePosition(JsonObject row) {
+        return new BlockPosition(signedInteger(row.get("x"), "x", -BlockPosition.MAX_HORIZONTAL, BlockPosition.MAX_HORIZONTAL),
+                signedInteger(row.get("y"), "y", -BlockPosition.MAX_VERTICAL, BlockPosition.MAX_VERTICAL),
+                signedInteger(row.get("z"), "z", -BlockPosition.MAX_HORIZONTAL, BlockPosition.MAX_HORIZONTAL));
+    }
 
     private static JsonObject object(JsonElement value, String name, String... fields) {
         if (!value.isJsonObject() || !value.getAsJsonObject().keySet().equals(Set.of(fields))) throw new IllegalArgumentException("Invalid Journey " + name + " fields. Expected " + List.of(fields));
@@ -279,6 +344,16 @@ record JourneyConfig(Map<String, Destination> destinations, List<Route> routes, 
         if (field != null && field.isJsonPrimitive() && field.getAsJsonPrimitive().isNumber()) {
             String literal = field.toString();
             if (literal.matches("[0-9]{1,19}")) try { long value = Long.parseLong(literal); if (value >= minimum && value <= maximum) return value; } catch (NumberFormatException ignored) { }
+        }
+        throw new IllegalArgumentException(name + " must be an integer from " + minimum + " to " + maximum + ".");
+    }
+    private static int signedInteger(JsonElement field, String name, int minimum, int maximum) {
+        if (field != null && field.isJsonPrimitive() && field.getAsJsonPrimitive().isNumber()) {
+            String literal = field.toString();
+            if (literal.matches("0|[1-9][0-9]*|-[1-9][0-9]*")) try {
+                long value = Long.parseLong(literal);
+                if (value >= minimum && value <= maximum) return (int) value;
+            } catch (NumberFormatException ignored) { }
         }
         throw new IllegalArgumentException(name + " must be an integer from " + minimum + " to " + maximum + ".");
     }

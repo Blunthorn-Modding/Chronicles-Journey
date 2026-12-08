@@ -79,6 +79,10 @@ A two-client Multiworld run on Core `0.4.0` verified the editor at a compact GUI
 
 A subsequent food-pool run quoted a mix of apples and steak and excluded named cargo and a tagged non-food item. Doubling the traveler count doubled the saturation requirement. The final passage consumed the quoted whole items and preserved the named cargo and the ashore player's position.
 
+The organizer editor uses selectable lists for islands, routes, vessel fixtures and readiness components. Schema 8 adds Core Block sites for supply containers, Regions for capturing component patterns and Points for optional ship respawns. Each attachment records the hull origin at authoring time. Journey applies the current hull position from the transfer journal, while Core retains crew roles and spawn assignments. [Ship setup and respawns](SETUP.md#ship-respawns-and-crew-roles)
+
+A native Multiworld run verified that the editor captured a two-block engine, a chest marker and a bunk Point. Inspection detected the damaged engine. After repair, a non-operator confirmed the crossing, the source chest cleared, and the destination chest held the quoted remaining coal. Actual deaths with both the Core role and manual respawn policies returned the traveler to the translated bunk.
+
 ## Verification commands
 
 Stage the pinned Core artifact and run `powershell -NoProfile -ExecutionPolicy Bypass -File ./dev.ps1 -Task build -Offline` from the Journey checkout. Run `python scripts/verify_source_tracking.py` to verify the checkout inventory. For native transfer checks, use the workspace's disposable fixtures with the matching Core and Journey jars. Check stale Points, occupied and unloaded landings, a stale departure quote, physical repair, a paid round trip and restart recovery. Inspect actual UI frames and private client projections in J-04.

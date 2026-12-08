@@ -132,6 +132,7 @@ final class JourneyConfigTest {
         assertEquals(Map.of("minecraft:coal", 2, JourneyConfig.FOOD_POOL, 3), decoded.routes().getFirst().costs());
         assertTrue(!decoded.allowAshore());
         assertTrue(decoded.crewCanDepart());
+        assertTrue(!decoded.shipRespawns());
         assertNull(decoded.vessel());
         assertEquals(decoded, JourneyConfig.decode(decoded.encode()));
         String old = config.replace("\"schema\":7", "\"schema\":5").replace("\"#c:foods\"", "\"minecraft:bread\"").replace("\"distance_traveler\"", "\"traveler\"");
@@ -177,7 +178,7 @@ final class JourneyConfigTest {
         assertEquals(125, legacy.destinations().get("isles").y());
         assertTrue(legacy.allowAshore());
         assertTrue(!legacy.crewCanDepart());
-        assertTrue(new String(legacy.encode(), StandardCharsets.UTF_8).contains("\"schema\":7"));
+        assertTrue(new String(legacy.encode(), StandardCharsets.UTF_8).contains("\"schema\":8"));
         assertEquals(1, legacy.routes().getFirst().distance());
         assertEquals(JourneyConfig.Basis.FIXED, legacy.routes().getFirst().supplies().getFirst().basis());
     }
@@ -194,11 +195,60 @@ final class JourneyConfigTest {
         assertTrue(Journey.landingStatus(destination, current).startsWith("Landing Point matches"));
     }
 
+    @Test
+    void schemaEightPersistsShipFixturesWithResolvedAndDraftAttachments() {
+        String config = """
+                {"schema":8,"destinations":[
+                  {"id":"sky_dock","label":"Sky Dock","dimension":"minecraft:overworld","landingPoint":"dock","pointRevision":1,"x":100,"y":200},
+                  {"id":"isles","label":"Verdant Isles","dimension":"journey:isles","landingPoint":"isles_dock","pointRevision":2,"x":900,"y":700}
+                ],"routes":[],"requiredComponents":[
+                  {"label":"Engine","blocks":[],"region":{"id":"engine","revision":4,"origin":{"x":-12,"y":64,"z":24}}}
+                ],"vessel":{"name":"Wayfarer","initialDestination":"sky_dock","region":"hull","regionRevision":2,
+                  "stores":[{"x":3,"y":1,"z":0}],
+                  "chests":[{"id":"coal_hold","revision":3,"origin":{"x":-10,"y":65,"z":25}}],
+                  "respawnPoints":[{"id":"captain_bunk","revision":6,"origin":null}]
+                },"allowAshore":false,"crewCanDepart":true,"shipRespawns":true}
+                """;
+        JourneyConfig decoded = decode(config);
+        assertTrue(decoded.shipRespawns());
+        assertEquals(new JourneyConfig.Attachment("engine", 4, new BlockPosition(-12, 64, 24)),
+                decoded.requiredComponents().getFirst().region());
+        assertEquals(new JourneyConfig.Attachment("coal_hold", 3, new BlockPosition(-10, 65, 25)),
+                decoded.vessel().chests().getFirst());
+        assertEquals(new JourneyConfig.Attachment("captain_bunk", 6), decoded.vessel().respawnPoints().getFirst());
+        assertEquals(decoded, JourneyConfig.decode(decoded.encode()));
+    }
+
+    @Test
+    void schemaEightRejectsAmbiguousAndInvalidShipFixtures() {
+        String config = """
+                {"schema":8,"destinations":[
+                  {"id":"sky_dock","label":"Sky Dock","dimension":"minecraft:overworld","landingPoint":"dock","pointRevision":1,"x":100,"y":200}
+                ],"routes":[],"requiredComponents":[],"vessel":{"name":"Wayfarer","initialDestination":"sky_dock","region":"hull","regionRevision":2,
+                  "stores":[],"chests":[{"id":"coal_hold","revision":3,"origin":null}],"respawnPoints":[]
+                },"allowAshore":true,"crewCanDepart":false,"shipRespawns":false}
+                """;
+        assertThrows(IllegalArgumentException.class, () -> decode(config.replace("\"respawnPoints\":[]",
+                "\"respawnPoints\":[{\"id\":\"coal_hold\",\"revision\":3,\"origin\":null},{\"id\":\"coal_hold\",\"revision\":4,\"origin\":null}]")));
+        assertThrows(IllegalArgumentException.class, () -> decode(config.replace("\"origin\":null", "\"origin\":{\"x\":-0,\"y\":64,\"z\":0}")));
+        assertThrows(IllegalArgumentException.class, () -> decode(config.replace("\"requiredComponents\":[]",
+                "\"requiredComponents\":[{\"label\":\"Engine\",\"blocks\":[],\"region\":null}]")));
+        assertThrows(IllegalArgumentException.class, () -> decode(config.replace("\"stores\":[]", "\"stores\":[{\"x\":0,\"y\":0,\"z\":0}]" )
+                .replace("\"chests\":[{\"id\":\"coal_hold\",\"revision\":3,\"origin\":null}]",
+                        "\"chests\":" + attachments(16))));
+    }
+
     private static JourneyConfig decode(String content) {
         return JourneyConfig.decode(content.getBytes(StandardCharsets.UTF_8));
     }
 
     private static String withComponents(String components) {
         return VALID.replace("\"schema\":1", "\"schema\":2,\"requiredComponents\":[" + components + "]");
+    }
+
+    private static String attachments(int count) {
+        return java.util.stream.IntStream.range(0, count)
+                .mapToObj(index -> "{\"id\":\"store_" + index + "\",\"revision\":1,\"origin\":null}")
+                .collect(java.util.stream.Collectors.joining(",", "[", "]"));
     }
 }

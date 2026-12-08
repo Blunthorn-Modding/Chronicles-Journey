@@ -50,7 +50,7 @@ final class VesselSupplies {
             return amount(supply, plainItem(supply.item()).getMaxCount(), distance, travelers);
         }
         int rations = amount(supply, RATIONS_PER_STACK, distance, travelers);
-        if (rations > Integer.MAX_VALUE / RATION) throw new IllegalArgumentException("Food ration cost is too large.");
+        if (rations > Integer.MAX_VALUE / RATION) throw new IllegalArgumentException("Food cost is too large.");
         return rations * RATION;
     }
 
