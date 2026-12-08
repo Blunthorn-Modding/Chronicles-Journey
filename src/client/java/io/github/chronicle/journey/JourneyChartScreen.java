@@ -7,6 +7,7 @@ import java.util.List;
 import java.util.Map;
 import net.minecraft.client.gui.DrawContext;
 import net.minecraft.client.gui.screen.Screen;
+import net.minecraft.client.gui.tooltip.Tooltip;
 import net.minecraft.client.gui.widget.ButtonWidget;
 import net.minecraft.item.Item;
 import net.minecraft.registry.Registries;
@@ -87,8 +88,12 @@ final class JourneyChartScreen extends Screen {
             int x = markerX(left, mapWidth, node) - 42;
             int y = markerY(top, mapHeight, node) - 9;
             String route = routeTo(node.id());
-            ButtonWidget button = button(node.label(), x, y, 84, () -> select(route));
+            ButtonWidget button = button(node.visited() ? "✓ " + node.label() : node.label(), x, y, 84, () -> select(route));
             button.active = route != null && !pending;
+            String dock = node.id().equals(state.dock()) ? "Current dock" : node.visited() ? "Visited" : "";
+            if (!dock.isEmpty() || !button.getMessage().getString().endsWith(node.label())) {
+                button.setTooltip(Tooltip.of(Text.literal(node.label() + (dock.isEmpty() ? "" : "\n" + dock))));
+            }
         }
     }
 
@@ -215,7 +220,8 @@ final class JourneyChartScreen extends Screen {
             context.fill(x - 5, y - 5, x + 6, y + 6, chosen ? OCHRE : current ? MINT : 0xff203b3d);
             border(context, x - 5, y - 5, 11, 11, chosen ? OCHRE : current ? MINT : 0xffb2c7af);
         }
-        context.drawTextWithShadow(textRenderer, Text.literal("Known destination   Selected passage"), left + 18, top + chartHeight - 20, MUTED);
+        context.drawTextWithShadow(textRenderer, Text.literal("✓ Visited"), left + 18, top + chartHeight - 20, MINT);
+        context.drawTextWithShadow(textRenderer, Text.literal("Selected passage"), left + 80, top + chartHeight - 20, OCHRE);
     }
 
     private void renderDetails(DrawContext context, int left, int top, int detailWidth, int detailHeight) {

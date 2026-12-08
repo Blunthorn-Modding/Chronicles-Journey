@@ -11,6 +11,7 @@ import java.util.Arrays;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import net.minecraft.util.math.Vec3d;
 import org.junit.jupiter.api.Test;
@@ -103,8 +104,8 @@ final class TransferJournalTest {
         var draft = journal.prepare("voyage", CONFIG_HASH, evidence(), 0);
         journal.advance(draft.id(), TransferJournal.Stage.PREPARED, TransferJournal.Stage.PLACING);
         byte[] current = Files.readAllBytes(path);
-        // Strip the schema 5 store count, one store, and two empty flags. Schema 3 ended with one int.
-        int snapshotsEnd = current.length - 32 - 7;
+        // Strip the store count, one store, two empty flags and empty visit list. Schema 3 ended with one int.
+        int snapshotsEnd = current.length - 32 - 8;
         int bodyLength = snapshotsEnd + Integer.BYTES;
         byte[] body = ByteBuffer.allocate(bodyLength).put(Arrays.copyOf(current, snapshotsEnd)).putInt(0).array();
         ByteBuffer.wrap(body).putInt(Integer.BYTES, 3);
@@ -125,22 +126,54 @@ final class TransferJournalTest {
         var journal = TransferJournal.open(path);
         var snapshots = evidence(3);
         var leg = new TransferJournal.Leg("sky_dock", "isles");
-        var draft = journal.prepare("voyage", CONFIG_HASH, snapshots, List.of(2, 0), null, leg);
+        var destinations = Set.of("sky_dock", "isles", "ruins");
+        var draft = journal.prepare("voyage", CONFIG_HASH, snapshots, List.of(2, 0), null, leg, destinations);
         assertEquals("sky_dock", draft.dockedDestination());
+        assertEquals(List.of("sky_dock"), draft.visited());
         journal.advance(draft.id(), TransferJournal.Stage.PREPARED, TransferJournal.Stage.PLACING);
         journal.advance(draft.id(), TransferJournal.Stage.PLACING, TransferJournal.Stage.RETIRING);
-        journal.advance(draft.id(), TransferJournal.Stage.RETIRING, TransferJournal.Stage.COMPLETE);
+        var retiring = TransferJournal.open(path);
+        assertEquals(List.of("sky_dock"), retiring.current().visited());
+        retiring.advance(draft.id(), TransferJournal.Stage.RETIRING, TransferJournal.Stage.COMPLETE);
 
         var reopened = TransferJournal.open(path);
         assertEquals(List.of(2, 0), reopened.current().stores());
         assertEquals("isles", reopened.current().dockedDestination());
+        assertEquals(List.of("sky_dock", "isles"), reopened.current().visited());
         assertEquals(snapshots.landingAfter().bounds(), reopened.current().dockedBounds());
         var backBefore = new AreaSnapshot(snapshots.source().bounds(), List.of("{\"Name\":\"minecraft:air\"}"), new int[3], Map.of());
         var returnTrip = new VesselInspection.Result(snapshots.landingAfter(), backBefore, snapshots.source(), 1, 1);
-        assertThrows(IllegalStateException.class, () -> reopened.prepare("return", CONFIG_HASH, returnTrip, List.of(0), null, leg));
-        var returning = reopened.prepare("return", CONFIG_HASH, returnTrip, List.of(0), null, new TransferJournal.Leg("isles", "sky_dock"));
-        reopened.discard(returning.id());
-        assertEquals("isles", TransferJournal.open(path).current().dockedDestination());
+        assertThrows(IllegalStateException.class, () -> reopened.prepare("return", CONFIG_HASH, returnTrip, List.of(0), null, leg, destinations));
+        var uncommitted = reopened.prepare("optional", CONFIG_HASH, returnTrip, List.of(0), null,
+                new TransferJournal.Leg("isles", "ruins"), destinations);
+        reopened.discard(uncommitted.id());
+        var afterDiscard = TransferJournal.open(path);
+        assertEquals("isles", afterDiscard.current().dockedDestination());
+        assertEquals(List.of("sky_dock", "isles"), afterDiscard.current().visited());
+        var returning = afterDiscard.prepare("return", CONFIG_HASH, returnTrip, List.of(0), null,
+                new TransferJournal.Leg("isles", "sky_dock"), destinations);
+        afterDiscard.advance(returning.id(), TransferJournal.Stage.PREPARED, TransferJournal.Stage.PLACING);
+        afterDiscard.advance(returning.id(), TransferJournal.Stage.PLACING, TransferJournal.Stage.RETIRING);
+        afterDiscard.advance(returning.id(), TransferJournal.Stage.RETIRING, TransferJournal.Stage.COMPLETE);
+        assertEquals(List.of("sky_dock", "isles"), TransferJournal.open(path).current().visited());
+    }
+
+    @Test
+    void migratesOnlyTheDockHistoryProvenByAnOlderJournal() throws IOException {
+        Path path = directory.resolve("journey-transfer.bin");
+        var journal = TransferJournal.open(path);
+        var draft = journal.prepare("voyage", CONFIG_HASH, evidence(), List.of(), null,
+                new TransferJournal.Leg("sky_dock", "isles"), Set.of("sky_dock", "isles"));
+        journal.advance(draft.id(), TransferJournal.Stage.PREPARED, TransferJournal.Stage.PLACING);
+        journal.advance(draft.id(), TransferJournal.Stage.PLACING, TransferJournal.Stage.RETIRING);
+        journal.advance(draft.id(), TransferJournal.Stage.RETIRING, TransferJournal.Stage.COMPLETE);
+        byte[] current = Files.readAllBytes(path);
+        // Schema 5 ends after the leg. Remove the visit count and its two length-prefixed ASCII IDs.
+        byte[] oldBody = Arrays.copyOf(current, current.length - 32 - 1 - (2 + "sky_dock".length()) - (2 + "isles".length()));
+        ByteBuffer.wrap(oldBody).putInt(Integer.BYTES, 5);
+        Files.write(path, ByteBuffer.allocate(oldBody.length + 32).put(oldBody)
+                .put(HexFormat.of().parseHex(TransferJournal.fingerprint(oldBody))).array());
+        assertEquals(List.of("sky_dock", "isles"), TransferJournal.open(path).current().visited());
     }
 
     private static VesselInspection.Result evidence() {

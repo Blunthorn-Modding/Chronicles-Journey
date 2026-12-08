@@ -7,6 +7,7 @@ import io.github.chronicle.core.play.PlayState;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 /** Projects the crew's chart from Core's durable, once-only in-world Event completions. */
 final class RouteDiscovery {
@@ -20,7 +21,7 @@ final class RouteDiscovery {
         return route.discovery() == null || discovered(route.discovery(), executions);
     }
 
-    static List<JourneyUi.Node> chartNodes(JourneyConfig config, String dock, List<JourneyConfig.Route> knownRoutes,
+    static List<JourneyUi.Node> chartNodes(JourneyConfig config, String dock, Set<String> visited, List<JourneyConfig.Route> knownRoutes,
                                            Map<String, EventExecution> executions) {
         var known = new HashSet<String>();
         known.add(dock);
@@ -31,7 +32,8 @@ final class RouteDiscovery {
         return config.destinations().values().stream().filter(destination -> known.contains(destination.id())).map(destination -> {
             var notes = destination.notes().stream().filter(note -> discovered(note.discovery(), executions))
                     .map(note -> new JourneyUi.ChartNote(note.kind().label, note.title(), note.text())).toList();
-            return new JourneyUi.Node(destination.id(), destination.label(), destination.x(), destination.y(), notes);
+            return new JourneyUi.Node(destination.id(), destination.label(), destination.x(), destination.y(),
+                    destination.id().equals(dock) || visited.contains(destination.id()), notes);
         }).toList();
     }
 

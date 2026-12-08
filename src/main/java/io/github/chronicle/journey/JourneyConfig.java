@@ -25,7 +25,7 @@ record JourneyConfig(Map<String, Destination> destinations, List<Route> routes, 
     static final int MAX_BYTES = 128 * 1024;
     /** Reserved route-cost selector for ordinary consumable food. */
     static final String FOOD_POOL = "#c:foods";
-    private static final int MAX_DESTINATIONS = 24;
+    static final int MAX_DESTINATIONS = 24;
     private static final int MAX_ROUTES = 128;
     static final int MAX_ROUTE_COSTS = 16;
     static final int MAX_DESTINATION_NOTES = 8;

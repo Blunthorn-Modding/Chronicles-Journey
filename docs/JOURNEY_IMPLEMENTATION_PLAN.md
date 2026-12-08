@@ -30,7 +30,7 @@ On 4 December 2026 the organizer deferred Immersive Aircraft. Smaller craft, the
 
 J-01 uses mod ID `chronicle_journey` and scenario ID `chronicle_journey:scenario`. The existing scenario selection marker establishes campaign identity. `world/chronicle/journey.json` is the organizer's startup configuration. Schema 1 contains `destinations` and `routes`. Each destination pins a stable ID, display name, server dimension key, and Core landing Point ID and revision. Each directed route pins its own ID, endpoints and exact item counts. Schema 2 adds required vessel components. Schema 3 adds optional route discovery conditions. Schema 4 adds one registered vessel with an initial dock, revisioned Core Region and ordered supply store offsets. Edit the file with the server stopped. [Journey setup](SETUP.md)
 
-A registered vessel uses the last committed dock and translated footprint as the source for its next departure. Journal schema 5 pins both destination IDs and the ordered supply cells, and retains readers for older journals. Configuration schema 5 adds chart coordinates, route distance, supply units and scaling, and boarding and confirmation rules. Schema 6 adds pricing by both distance and traveler count. Core's durable Event record is the authority for book discoveries. Portable exports can contain authored content and stable IDs. Live cargo, receipt identities and private knowledge stay with the save. Treat a stopped backup of all managed dimensions and the campaign save as one restore unit.
+A registered vessel uses the last committed dock and translated footprint as the source for its next departure. Journal schema 5 pins both destination IDs and the ordered supply cells. Journal schema 6 adds the visited destination IDs to the same atomic record. The destination is added at `COMPLETE`, so a prepared, interrupted or discarded passage cannot add a visit. Older journals recover the dock history from the recorded leg when one is available. Configuration schema 5 adds chart coordinates, route distance, supply units and scaling, and boarding and confirmation rules. Schema 6 adds pricing by both distance and traveler count. Core's durable Event record is the authority for book discoveries. Portable exports can contain authored content and stable IDs. Live cargo, receipt identities and private knowledge stay with the save. Treat a stopped backup of all managed dimensions and the campaign save as one restore unit.
 
 ## Transfer contract to prove in J-02
 
@@ -73,6 +73,8 @@ The first discovery source is a managed Core book. Each gated edge pins both the
 
 A two-client Multiworld fixture confirmed that opening the configured managed book revealed the route to a non-operator crew member. The preset flag left it locked. The crew could still view and use the route after a restart and at the start of the next session. An unrelated gated route stayed hidden.
 
+The review lab verified that the editor saved a note at GUI scale 2, the crew chart omitted the note until the managed book was opened, and the same note appeared after restarting the world.
+
 ## Navigation table and organizer editor
 
 The in-game chart opens at a cartography table inside the registered vessel and receives a server-filtered projection. The compact layout gives the chart and passage details separate tabs. Review records fingerprints of the quote and manifest before confirmation. The organizer editor opens through Core Game setup and saves the authored graph, vessel and passage settings with a revision check. Coal defaults to a distance rate. Food rations use distance and traveler count. Schema 7 lets tagged food pay that cost in proportion to its saturation and displays the quoted whole items. [Journey setup](SETUP.md)
@@ -84,6 +86,8 @@ A subsequent food-pool run quoted a mix of apples and steak and excluded named c
 The organizer editor uses selectable lists for islands, routes, vessel fixtures and readiness components. Schema 8 adds Core Block sites for supply containers, Regions for capturing component patterns and Points for optional ship respawns. Each attachment records the hull origin at authoring time. Journey applies the current hull position from the transfer journal, while Core retains crew roles and spawn assignments. [Ship setup and respawns](SETUP.md#ship-respawns-and-crew-roles)
 
 A native Multiworld run verified that the editor captured a two-block engine, a chest marker and a bunk Point. Inspection detected the damaged engine. After repair, a non-operator confirmed the crossing, the source chest cleared, and the destination chest held the quoted remaining coal. Actual deaths with both the Core role and manual respawn policies returned the traveler to the translated bunk.
+
+The native crossing marked only the initial dock before departure and marked both docks on arrival. Journal tests cover an interrupted arrival, a discarded draft, a repeat visit and the upgrade from schema 5.
 
 ## Verification commands
 

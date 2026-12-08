@@ -276,7 +276,7 @@ final class JourneyEditorScreen extends Screen {
         int detailWidth = width - listWidth - 6;
         int body = y + 24;
         button("Island details", x, y, listWidth, () -> { islandNotes = false; clearAndInit(); }).active = !pending;
-        fieldLabels.add(new FieldLabel("Notes for " + islandLabel(island.id), right, y + 5, detailWidth));
+        fieldLabels.add(new FieldLabel(islandLabel(island.id), right, y + 5, detailWidth));
         if (island.notes.size() < JourneyConfig.MAX_DESTINATION_NOTES) {
             button("Add note", x, body, listWidth, () -> {
                 island.notes.add(new NoteDraft(JourneyConfig.NoteKind.HISTORICAL_RECORD, "", "", null));
@@ -312,6 +312,7 @@ final class JourneyEditorScreen extends Screen {
                     .build(textRenderer, detailWidth, Math.max(12, deleteY - body - 85), Text.literal("Note text")));
             bodyField.setMaxLength(JourneyConfig.MAX_NOTE_TEXT);
             bodyField.setText(note.text);
+            bodyField.setScrollY(0);
             bodyField.setChangeListener(value -> note.text = value);
         } else {
             fieldLabels.add(new FieldLabel(note.text, right, body + 83, detailWidth, true));

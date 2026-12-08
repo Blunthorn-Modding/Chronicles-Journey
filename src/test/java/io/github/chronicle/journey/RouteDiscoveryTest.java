@@ -14,6 +14,7 @@ import io.github.chronicle.core.play.PlayState;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 
@@ -67,11 +68,15 @@ final class RouteDiscoveryTest {
         var graph = new JourneyConfig(Map.of("dock", dock, "ruins", ruins), List.of(), List.of(), null);
         var valid = execution(OPENED, BOOK, EventOccurrencePolicy.ONCE, PlayState.DeliverySource.SYSTEM, SAILOR);
         var manual = execution(OPENED, BOOK, EventOccurrencePolicy.ONCE, PlayState.DeliverySource.MANUAL, SAILOR);
-        assertEquals(List.of(), RouteDiscovery.chartNodes(graph, "dock", List.of(), Map.of()).getFirst().notes());
-        assertEquals(List.of(), RouteDiscovery.chartNodes(graph, "dock", List.of(), Map.of(EVENT, manual)).getFirst().notes());
-        var nodes = RouteDiscovery.chartNodes(graph, "dock", List.of(), Map.of(EVENT, valid));
-        assertEquals(List.of(new JourneyUi.Node("dock", "Dock", 200, 200,
+        assertEquals(List.of(), RouteDiscovery.chartNodes(graph, "dock", Set.of(), List.of(), Map.of()).getFirst().notes());
+        assertEquals(List.of(), RouteDiscovery.chartNodes(graph, "dock", Set.of(), List.of(), Map.of(EVENT, manual)).getFirst().notes());
+        var nodes = RouteDiscovery.chartNodes(graph, "dock", Set.of("ruins"), List.of(), Map.of(EVENT, valid));
+        assertEquals(List.of(new JourneyUi.Node("dock", "Dock", 200, 200, true,
                 List.of(new JourneyUi.ChartNote("Learned fact", "The beacon", "The beacon points north.")))), nodes);
+        assertFalse(RouteDiscovery.chartNodes(graph, "dock", Set.of(), List.of(HIDDEN), Map.of()).stream()
+                .filter(node -> node.id().equals("ruins")).findFirst().orElseThrow().visited());
+        assertTrue(RouteDiscovery.chartNodes(graph, "dock", Set.of("ruins"), List.of(HIDDEN), Map.of()).stream()
+                .filter(node -> node.id().equals("ruins")).findFirst().orElseThrow().visited());
         var view = JourneyUi.View.chart(new JourneyUi.Chart(UUID.randomUUID(), "Wayfarer", "dock", "",
                 nodes, List.of(), List.of(), List.of(), List.of(), List.of(), "", false, false), true);
         assertEquals(nodes, view.chart().nodes());

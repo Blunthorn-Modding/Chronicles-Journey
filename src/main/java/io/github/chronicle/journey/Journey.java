@@ -284,7 +284,8 @@ public final class Journey implements ModInitializer {
     static TransferJournal.Prepared prepare(TransferJournal journal, Setup setup, JourneyConfig.Route route, VesselSupplies.Quote supplies,
                                              List<Integer> stores, PassengerManifest passengers) throws IOException {
         var leg = setup.config().vessel() == null ? null : new TransferJournal.Leg(route.from(), route.to());
-        return journal.prepare(route.id(), setup.configHash(), supplies.evidence(), stores, passengers, leg);
+        return journal.prepare(route.id(), setup.configHash(), supplies.evidence(), stores, passengers, leg,
+                setup.config().destinations().keySet());
     }
 
     static JourneyConfig.Route knownRoute(MinecraftServer server, JourneyConfig config, String id) {

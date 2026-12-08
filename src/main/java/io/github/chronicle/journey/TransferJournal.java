@@ -17,12 +17,13 @@ import java.util.HexFormat;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 
 /** World-owned evidence for one prepared move. Publication never applies a world effect. */
 final class TransferJournal {
     private static final int MAGIC = 0x4a545246; // JTRF
-    private static final int SCHEMA = 5;
+    private static final int SCHEMA = 6;
     private static final int CHECKSUM_BYTES = 32;
     private static final int MAX_BYTES = 8 * 1024 * 1024;
     private final AtomicDataFile file;
@@ -60,11 +61,11 @@ final class TransferJournal {
 
     Prepared prepare(String route, String configHash, VesselInspection.Result evidence, int fuelCell,
                      PassengerManifest passengers) throws IOException {
-        return prepare(route, configHash, evidence, legacyStore(fuelCell), passengers, null);
+        return prepare(route, configHash, evidence, legacyStore(fuelCell), passengers, null, Set.of());
     }
 
     Prepared prepare(String route, String configHash, VesselInspection.Result evidence, List<Integer> stores,
-                     PassengerManifest passengers, Leg leg) throws IOException {
+                     PassengerManifest passengers, Leg leg, Set<String> destinations) throws IOException {
         requireEmpty();
         if (state != null) {
             if (!VesselInspection.sameFootprint(state.dockedBounds(), evidence.source().bounds())) {
@@ -74,8 +75,15 @@ final class TransferJournal {
                 throw new IllegalStateException("Choose a route from the vessel's current destination.");
             }
         }
+        var visited = new ArrayList<String>();
+        if (state != null) {
+            for (String destination : state.visited()) {
+                if (destinations.contains(destination)) visited.add(destination);
+            }
+        }
+        if (leg != null && !visited.contains(leg.from())) visited.add(leg.from());
         var next = new Prepared(UUID.randomUUID(), route, configHash, evidence.source(), evidence.landingBefore(),
-                evidence.landingAfter(), Stage.PREPARED, state != null, stores, passengers, leg);
+                evidence.landingAfter(), Stage.PREPARED, state != null, stores, passengers, leg, visited);
         publish(next);
         return next;
     }
@@ -150,6 +158,8 @@ final class TransferJournal {
                     out.writeUTF(draft.leg().from());
                     out.writeUTF(draft.leg().to());
                 }
+                out.writeByte(draft.visited().size());
+                for (String destination : draft.visited()) out.writeUTF(destination);
             }
             out.write(digest(buffer.toByteArray()));
         }
@@ -191,7 +201,21 @@ final class TransferJournal {
         List<Integer> stores = schema >= 5 ? readStores(in) : legacyStore(schema >= 3 ? in.readInt() : -1);
         PassengerManifest passengers = schema >= 4 && in.readBoolean() ? PassengerManifest.read(in) : null;
         Leg leg = schema >= 5 && in.readBoolean() ? new Leg(in.readUTF(), in.readUTF()) : null;
-        return new Prepared(id, route, hash, source, before, after, stage, knownOrigin, stores, passengers, leg);
+        List<String> visited = schema >= 6 ? readVisits(in) : legacyVisits(leg, stage);
+        return new Prepared(id, route, hash, source, before, after, stage, knownOrigin, stores, passengers, leg, visited);
+    }
+
+    private static List<String> readVisits(DataInputStream in) throws IOException {
+        int size = in.readUnsignedByte();
+        if (size > JourneyConfig.MAX_DESTINATIONS) throw new IOException("Too many Journey visited destinations.");
+        var visited = new ArrayList<String>(size);
+        for (int index = 0; index < size; index++) visited.add(in.readUTF());
+        return visited;
+    }
+
+    private static List<String> legacyVisits(Leg leg, Stage stage) {
+        if (leg == null) return List.of();
+        return stage == Stage.COMPLETE ? List.of(leg.from(), leg.to()) : List.of(leg.from());
     }
 
     private static List<Integer> readStores(DataInputStream in) throws IOException {
@@ -239,7 +263,7 @@ final class TransferJournal {
 
     record Prepared(UUID id, String route, String configHash, AreaSnapshot source, AreaSnapshot landingBefore,
                     AreaSnapshot landingAfter, Stage stage, boolean knownOrigin, List<Integer> stores,
-                    PassengerManifest passengers, Leg leg) {
+                    PassengerManifest passengers, Leg leg, List<String> visited) {
         Prepared {
             if (!AuthoringSite.ID.matcher(route).matches() || !configHash.matches("[0-9a-f]{64}")) {
                 throw new IllegalArgumentException("Invalid Journey route or configuration fingerprint.");
@@ -264,6 +288,12 @@ final class TransferJournal {
                 passengers.validateBounds(origin);
                 passengers.validateBounds(target);
             }
+            visited = List.copyOf(visited);
+            if (visited.size() > JourneyConfig.MAX_DESTINATIONS || new HashSet<>(visited).size() != visited.size()
+                    || visited.stream().anyMatch(destination -> !AuthoringSite.ID.matcher(destination).matches())
+                    || (leg != null && (!visited.contains(leg.from()) || (stage == Stage.COMPLETE && !visited.contains(leg.to()))))) {
+                throw new IllegalArgumentException("Invalid Journey visited destinations.");
+            }
         }
 
         AreaBounds dockedBounds() { return stage == Stage.COMPLETE ? landingAfter.bounds() : source.bounds(); }
@@ -271,7 +301,12 @@ final class TransferJournal {
         String dockedDestination() { return stage == Stage.COMPLETE ? leg.to() : leg.from(); }
 
         Prepared at(Stage next) {
-            return new Prepared(id, route, configHash, source, landingBefore, landingAfter, next, knownOrigin, stores, passengers, leg);
+            List<String> visits = visited;
+            if (next == Stage.COMPLETE && leg != null && !visited.contains(leg.to())) {
+                visits = new ArrayList<>(visited);
+                visits.add(leg.to());
+            }
+            return new Prepared(id, route, configHash, source, landingBefore, landingAfter, next, knownOrigin, stores, passengers, leg, visits);
         }
 
         void verify(VesselInspection.Result live) {
