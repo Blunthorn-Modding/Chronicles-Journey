@@ -104,6 +104,7 @@ final class VesselInspection {
                     if (data != null) {
                         payloadBytes += 3L * sourceCell.blockEntityNbt().length(); // Conservative UTF-8 upper bound.
                         if (payloadBytes > MAX_PAYLOAD_BYTES) throw new IllegalStateException("Vessel block entity data exceeds inspection limits.");
+                        if (VesselLore.mayContainMarker(sourceCell)) VesselLore.books(server, state, origin, data);
                         verifyReconstruction(targetWorld, state, data, landing);
                         afterCells.add(new AreaCell(sourceCell.blockStateJson(), data.toString()));
                         blockEntities++;
@@ -251,7 +252,7 @@ final class VesselInspection {
                 .getOrThrow().toString();
     }
 
-    private static NbtCompound readBlockEntity(AreaCell cell, BlockPos pos) {
+    static NbtCompound readBlockEntity(AreaCell cell, BlockPos pos) {
         String nbt = cell.blockEntityNbt();
         try {
             return nbt == null ? null : StringNbtReader.readCompound(nbt);

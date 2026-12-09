@@ -19,13 +19,13 @@ abstract class SmelterTransferMixin {
     @Inject(method = "tick", at = @At("HEAD"), cancellable = true)
     private static void journey$holdSmelting(ServerWorld world, BlockPos pos, BlockState state,
                                              AbstractFurnaceBlockEntity furnace, CallbackInfo callback) {
-        if (Journey.holdsSmelter(world, pos)) callback.cancel();
+        if (Journey.holdsTransferCell(world, pos)) callback.cancel();
     }
 
     @Inject(method = {"canInsert", "canExtract"}, at = @At("HEAD"), cancellable = true, require = 2)
     private void journey$holdSmelterAutomation(int slot, ItemStack stack, Direction side, CallbackInfoReturnable<Boolean> callback) {
         var furnace = (AbstractFurnaceBlockEntity) (Object) this;
-        if (furnace.getWorld() instanceof ServerWorld world && Journey.holdsSmelter(world, furnace.getPos())) {
+        if (furnace.getWorld() instanceof ServerWorld world && Journey.holdsTransferCell(world, furnace.getPos())) {
             callback.setReturnValue(false);
         }
     }

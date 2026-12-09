@@ -128,17 +128,18 @@ final class VesselTransfer {
             AreaCell before = landingBefore.cell(i);
             AreaCell after = landingAfter.cell(i);
             BlockState block = decode(server, origin);
-            // Signs have no cargo slots. Their text can contain the same words as a managed-book marker.
-            boolean managedCargo = !(block.getBlock() instanceof AbstractSignBlock)
-                    && origin.blockEntityNbt() != null && origin.blockEntityNbt().contains("chronicle_book");
-            if (!supported(block) || managedCargo) {
-                throw new IllegalStateException("Unsupported vessel block or managed lore at " + position(source.bounds(), i).toShortString() + ".");
+            if (!supported(block)) {
+                throw new IllegalStateException("Unsupported vessel block at " + position(source.bounds(), i).toShortString() + ".");
             }
             if (!decode(server, before).isAir() || before.blockEntityNbt() != null
                     || block.isAir() && !before.equals(after)
                     || !block.isAir() && (!origin.blockStateJson().equals(after.blockStateJson())
                     || (origin.blockEntityNbt() == null) != (after.blockEntityNbt() == null))) {
                 throw new IllegalStateException("Invalid saved landing evidence.");
+            }
+            if (VesselLore.mayContainMarker(origin) || VesselLore.mayContainMarker(after)) {
+                VesselLore.requireSameBooks(server, block, origin, position(source.bounds(), i),
+                        after, position(landingAfter.bounds(), i));
             }
         }
     }

@@ -137,6 +137,12 @@ Operators can also prepare one durable draft. These commands work from the serve
 
 Preparation records snapshots in `world/chronicle/journey-transfer.bin`. Treat the file as private world data because it includes cargo and book contents. If the journal is damaged, preserve it and check the server log. There is one draft per campaign. Changes after preparation can make the draft stale.
 
+## Carrying Chronicle books
+
+Put an issued Chronicle book in a direct slot of a single chest or barrel, or display it on a lectern inside the vessel Region. A crossing keeps its pages, slot, delivery identity and existing discovery history. If the book is a Journey clue, a crew member can open it from their hand during active play after arrival.
+
+Resolve unfinished deliveries and any **Keep placed until found** request for a book before carrying it. Move managed books out of packed items and double chests into one of the supported blocks. Keep Core loot chests outside both footprints. Route payment preserves managed books aboard.
+
 ## Unoccupied transfer pilot
 
 Use a disposable dedicated server with `-Dchronicle.journey.enableUnoccupiedTransfer=true`. The pilot requires a Journey-only instance with an inactive or paused session, Building Mode off, no players or saved player data, no Core-managed loot chests in either footprint, and no map assignments or saved Areas. Use loaded, empty landing footprints and supported vanilla blocks such as planks, logs, stone, glass, iron blocks, plain chests, barrels, lecterns and signs with onboard mounts.

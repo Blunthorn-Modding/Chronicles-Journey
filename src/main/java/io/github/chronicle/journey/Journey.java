@@ -425,7 +425,7 @@ public final class Journey implements ModInitializer {
         return hold != null && hold.travelers().contains(id);
     }
 
-    public static boolean holdsSmelter(ServerWorld world, BlockPos pos) {
+    public static boolean holdsTransferCell(ServerWorld world, BlockPos pos) {
         var hold = ADMISSION_HOLDS.get(world.getServer());
         if (hold == null) return false;
         if (hold.source() == null) return true;
