@@ -188,10 +188,10 @@ public final class Journey implements ModInitializer {
             var components = config.requiredComponents();
             if (journal == null) {
                 feedback(source, evidence.summary());
-                if (!components.isEmpty()) {
-                    var problems = VesselReadiness.problems(evidence.source(), components);
-                    if (problems.isEmpty()) feedback(source, "All " + components.size() + " required components are ready.");
-                    for (String problem : problems) feedback(source, "Vessel readiness blocked. " + problem);
+                for (var condition : VesselReadiness.evaluate(evidence.source(), components)) {
+                    feedback(source, condition.label() + " • " + condition.percent() + "% integrity ("
+                            + condition.matching() + "/" + condition.total() + " blocks, minimum " + condition.minimumPercent() + "%).");
+                    if (!condition.ready()) feedback(source, "Vessel readiness blocked. " + condition.problem());
                 }
                 return 1;
             }

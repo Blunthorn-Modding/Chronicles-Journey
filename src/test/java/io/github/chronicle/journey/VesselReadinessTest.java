@@ -31,9 +31,25 @@ final class VesselReadinessTest {
         var malformed = List.of(new JourneyConfig.Component("Steering", List.of(
                 new JourneyConfig.RequiredBlock(new BlockPosition(2, 0, 0), "minecraft:stone"))));
         var source = deck("minecraft:overworld", 100, 64, 40, true);
-        assertEquals(List.of("Steering has a required block outside the vessel Region at offset 2, 0, 0."),
-                VesselReadiness.problems(source, malformed));
-        assertTrue(VesselReadiness.problems(source, List.of()).isEmpty());
+        assertEquals("Steering has a required block outside the vessel Region at offset 2, 0, 0.",
+                VesselReadiness.evaluate(source, malformed).getFirst().problem());
+        assertTrue(VesselReadiness.evaluate(source, List.of()).isEmpty());
+    }
+
+    @Test
+    void thresholdCountsMatchingBaselinePositionsWithoutRoundingUp() {
+        var source = deck("journey:isles", 0, 64, 0, true);
+        var blocks = new java.util.ArrayList<>(COMPONENTS.getFirst().blocks());
+        blocks.add(new JourneyConfig.RequiredBlock(new BlockPosition(0, 0, 1), "minecraft:iron_block"));
+        var tolerant = new JourneyConfig.Component("Hull", blocks, null, 66, null);
+        var strict = new JourneyConfig.Component("Hull", blocks, null, 67, null);
+        var status = VesselReadiness.evaluate(source, List.of(tolerant)).getFirst();
+        assertEquals(2, status.matching());
+        assertEquals(3, status.total());
+        assertEquals(66, status.percent());
+        assertTrue(status.ready());
+        var failure = assertThrows(IllegalStateException.class, () -> VesselReadiness.requireReady(source, List.of(strict)));
+        assertTrue(failure.getMessage().contains("Hull is at 66% integrity (minimum 67%)"));
     }
 
     private static AreaSnapshot deck(String dimension, int x, int y, int z, boolean repaired) {

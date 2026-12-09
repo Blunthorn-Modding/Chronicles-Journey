@@ -42,7 +42,7 @@ J-02c implements the first native world-write coordinator for an opt-in empty de
 
 The pilot also supports a paid route quoted against one explicitly chosen onboard chest or barrel. The debit affects the destination snapshot. The source remains untouched until the destination is saved and verified. The journal pins the source container cell and the quoted result so recovery can use that result without charging twice. This established exact payment as the first part of J-03.
 
-The first J-03 readiness slice checks exact block IDs at offsets from the vessel Region's minimum corner. Both preparation and confirmation check the current source snapshot. Missing component blocks block departure, and physical repairs restore readiness. The rule applies to every route with that expedition configuration. Structural thresholds remain separate work. [Readiness configuration](SETUP.md#physical-readiness)
+The first J-03 readiness slice checks exact block IDs at offsets from the vessel Region's minimum corner. Schema 11 adds per-component integrity thresholds and an optional tag for interchangeable materials at eligible baseline positions. Both preparation and confirmation evaluate the current source snapshot. The navigation table and inspection report the current integrity and configured minimum. [Readiness configuration](SETUP.md#physical-readiness)
 
 A two-client trial on Core `0.4.0` and Multiworld verified that a missing engine block blocks preparation. Removing it after preparation also blocked confirmation with the journal and fuel intact. Replacing it allowed a paid departure. After a server stop at `ARRIVING`, the recovered passage and return trip preserved the engine pattern, crew split, and active session.
 
@@ -53,9 +53,11 @@ A registered-vessel fixture verified a paid round trip using two stores, rejecti
 3. Use a staged forward operation. Save and verify the destination with post-debit cargo under reservation. Save source retirement without drops. Checkpoint player moves and binding updates against the same immutable intent. Then publish the new canonical location and travel receipt, deliver committed Events and release the hold. Exact stage ordering is conditional on the native save and reservation proof. Prove each world and player save separately.
 4. On restart compare observed state with pinned before/after evidence and finish the same operation only when the evidence agrees. An unrecognized result keeps the hold and identifies the failing footprint, inventory, player or binding for operator review. A failed preflight leaves both worlds and inventories untouched. A committed transfer never recharges, regenerates cargo or resets the session.
 
-Keep the supported-state list explicit. The pilot covers ordinary chests, lecterns and vanilla signs with onboard mounts. Furnaces, managed lore, transient state, cross-boundary structures and modded blocks each require their own relocation proof. The first passenger fixture should include a disconnect and a failed destination save. Confirm orientation changes, ship expansion and maximum footprint separately.
+Keep the supported-state list explicit. The pilot covers ordinary chests, lecterns, vanilla signs with onboard mounts, and idle vanilla furnaces, smokers and blast furnaces. Journey captures smelter data through its live block-entity path and requires a cooled furnace with either the input or fuel slot empty before a departure. Managed lore, transient state, cross-boundary structures and modded blocks each require their own relocation proof. The first passenger fixture should include a disconnect and a failed destination save. Confirm orientation changes, ship expansion and maximum footprint separately.
 
 A dedicated Multiworld fixture transferred standing, wall, ceiling-hanging and chained wall-hanging signs using the existing Core block-entity capture and Journey journal. A sign mounted on the dock blocked preparation. After restarting at `RETIRING`, both faces, color, glow, wax and orientation survived the return. The missing deck block stayed missing, and each passage used the quoted coal once.
+
+A subsequent round trip transferred a furnace, smoker and blast furnace. The fixture refused a burning furnace and a cold smoker with both input and fuel loaded. After a restart at `RETIRING` and the return crossing, the idle appliances retained their orientation, inventory, custom name and recipe history. Source retirement spawned no item or experience drops.
 
 ## Crew departure policy
 
@@ -92,6 +94,8 @@ The organizer editor uses selectable lists for islands, routes, vessel fixtures 
 A native Multiworld run verified that the editor captured a two-block engine, a chest marker and a bunk Point. Inspection detected the damaged engine. After repair, a non-operator confirmed the crossing, the source chest cleared, and the destination chest held the quoted remaining coal. Actual deaths with both the Core role and manual respawn policies returned the traveler to the translated bunk.
 
 The native crossing marked only the initial dock before departure and marked both docks on arrival. Journal tests cover an interrupted arrival, a discarded draft, a repeat visit and the upgrade from schema 5.
+
+The readiness fixture saved a 75% deck minimum and a plank tag through the editor. Two missing or incorrect blocks blocked preparation. Damage after review blocked confirmation and left fuel intact. Replacing one block with spruce restored 75% integrity, and the crossing preserved both the repair and the remaining hole.
 
 ## Verification commands
 

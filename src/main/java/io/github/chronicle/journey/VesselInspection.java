@@ -17,12 +17,14 @@ import java.util.Set;
 import java.util.UUID;
 import net.minecraft.server.network.ServerPlayerEntity;
 import net.minecraft.block.AbstractSignBlock;
+import net.minecraft.block.AbstractFurnaceBlock;
 import net.minecraft.block.BlockState;
 import net.minecraft.block.Blocks;
 import net.minecraft.block.HangingSignBlock;
 import net.minecraft.block.WallHangingSignBlock;
 import net.minecraft.block.WallSignBlock;
 import net.minecraft.block.entity.BlockEntity;
+import net.minecraft.block.entity.AbstractFurnaceBlockEntity;
 import net.minecraft.block.entity.LootableContainerBlockEntity;
 import net.minecraft.nbt.NbtCompound;
 import net.minecraft.nbt.StringNbtReader;
@@ -209,9 +211,24 @@ final class VesselInspection {
         if (state.hasBlockEntity() != (entity != null)) {
             throw new IllegalStateException("Vessel block entity state is incomplete at " + pos.toShortString() + ".");
         }
-        // Core snapshot capture intentionally excludes lecterns. Journey can inspect their live data separately.
+        // These live block entities use Journey's reconstruction checks instead of Core's template allowlist.
         if (state.isOf(Blocks.LECTERN)) {
             return new AreaCell(encode(server, state), entity.createNbtWithIdentifyingData(world.getRegistryManager()).toString());
+        }
+        if (VesselTransfer.isVanillaSmelter(state)) {
+            if (!(entity instanceof AbstractFurnaceBlockEntity smelter)) {
+                throw new IllegalStateException("Vessel furnace data is incomplete at " + pos.toShortString() + ".");
+            }
+            var data = smelter.createNbtWithIdentifyingData(world.getRegistryManager());
+            if (state.get(AbstractFurnaceBlock.LIT) || data.getShort("lit_time_remaining", (short) 0) != 0
+                    || data.getShort("cooking_time_spent", (short) 0) != 0) {
+                throw new IllegalStateException("Let the furnace or smoker at " + pos.toShortString() + " cool before departure.");
+            }
+            // With both slots filled, vanilla can restart smelting on either side of a saved checkpoint.
+            if (!smelter.getStack(0).isEmpty() && !smelter.getStack(1).isEmpty()) {
+                throw new IllegalStateException("Empty the input or fuel slot at " + pos.toShortString() + " before departure.");
+            }
+            return new AreaCell(encode(server, state), data.toString());
         }
         return AreaChanges.captureCell(server, world, pos, bounds, false);
     }

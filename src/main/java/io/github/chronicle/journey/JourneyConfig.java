@@ -105,8 +105,14 @@ record JourneyConfig(Map<String, Destination> destinations, List<Route> routes, 
     record Cost(String item, int count, boolean stacks, Basis basis) {}
     record Discovery(String event, String book) {}
 
-    record Component(String label, List<RequiredBlock> blocks, Attachment region) {
-        Component { blocks = List.copyOf(blocks); }
+    record Component(String label, List<RequiredBlock> blocks, Attachment region, int minimumPercent, String replacementTag) {
+        Component {
+            blocks = List.copyOf(blocks);
+            if (minimumPercent < 1 || minimumPercent > 100) {
+                throw new IllegalArgumentException("Minimum integrity must be between 1 and 100 percent.");
+            }
+        }
+        Component(String label, List<RequiredBlock> blocks, Attachment region) { this(label, blocks, region, 100, null); }
         Component(String label, List<RequiredBlock> blocks) { this(label, blocks, null); }
     }
     record RequiredBlock(BlockPosition offset, String block) {}
@@ -132,14 +138,14 @@ record JourneyConfig(Map<String, Destination> destinations, List<Route> routes, 
         try { text = StandardCharsets.UTF_8.newDecoder().decode(ByteBuffer.wrap(bytes)).toString(); }
         catch (CharacterCodingException badEncoding) { throw new IllegalArgumentException("Journey configuration must be UTF-8.", badEncoding); }
         JsonObject json = BookConfig.strictObject(text);
-        int schema = (int) integer(json.get("schema"), "schema", 1, 10);
+        int schema = (int) integer(json.get("schema"), "schema", 1, 11);
         boolean editor = schema >= 5;
         JsonObject root = switch (schema) {
             case 1 -> object(json, "configuration", "schema", "destinations", "routes");
             case 4 -> object(json, "configuration", "schema", "destinations", "routes", "requiredComponents", "vessel");
             case 5, 6, 7 -> object(json, "configuration", "schema", "destinations", "routes", "requiredComponents", "vessel", "allowAshore", "crewCanDepart");
             case 8, 9 -> object(json, "configuration", "schema", "destinations", "routes", "requiredComponents", "vessel", "allowAshore", "crewCanDepart", "shipRespawns");
-            case 10 -> object(json, "configuration", "schema", "destinations", "routes", "requiredComponents", "vessel", "allowAshore", "crewCanDepart", "shipRespawns", "bookClues");
+            case 10, 11 -> object(json, "configuration", "schema", "destinations", "routes", "requiredComponents", "vessel", "allowAshore", "crewCanDepart", "shipRespawns", "bookClues");
             default -> object(json, "configuration", "schema", "destinations", "routes", "requiredComponents");
         };
 
@@ -200,7 +206,7 @@ record JourneyConfig(Map<String, Destination> destinations, List<Route> routes, 
 
     byte[] encode() {
         var root = new JsonObject();
-        root.addProperty("schema", 10);
+        root.addProperty("schema", 11);
         var destinationsJson = new JsonArray();
         for (Destination destination : destinations.values()) {
             var row = new JsonObject();
@@ -243,7 +249,11 @@ record JourneyConfig(Map<String, Destination> destinations, List<Route> routes, 
                 block.addProperty("x", required.offset().x()); block.addProperty("y", required.offset().y());
                 block.addProperty("z", required.offset().z()); block.addProperty("block", required.block()); blocks.add(block);
             }
-            row.add("blocks", blocks); row.add("region", component.region() == null ? JsonNull.INSTANCE : encodeAttachment(component.region())); componentsJson.add(row);
+            row.add("blocks", blocks);
+            row.add("region", component.region() == null ? JsonNull.INSTANCE : encodeAttachment(component.region()));
+            row.addProperty("minimumPercent", component.minimumPercent());
+            row.addProperty("replacementTag", component.replacementTag());
+            componentsJson.add(row);
         }
         root.add("requiredComponents", componentsJson);
         root.add("vessel", vessel == null ? JsonNull.INSTANCE : encodeVessel(vessel));
@@ -367,9 +377,12 @@ record JourneyConfig(Map<String, Destination> destinations, List<Route> routes, 
     private static List<Component> components(JsonObject root, int schema) {
         var result = new ArrayList<Component>(); var labels = new HashSet<String>();
         for (JsonElement entry : array(root, "requiredComponents", 16)) {
-            JsonObject row = schema >= 8
-                    ? object(entry, "required component", "label", "blocks", "region")
-                    : object(entry, "required component", "label", "blocks"); String label = string(row, "label", 80);
+            JsonObject row = switch (schema) {
+                case 8, 9, 10 -> object(entry, "required component", "label", "blocks", "region");
+                case 11 -> object(entry, "required component", "label", "blocks", "region", "minimumPercent", "replacementTag");
+                default -> object(entry, "required component", "label", "blocks");
+            };
+            String label = string(row, "label", 80);
             if (!labels.add(label)) throw new IllegalArgumentException("Duplicate Journey component label: " + label);
             var blocks = new ArrayList<RequiredBlock>(); var offsets = new HashSet<BlockPosition>();
             for (JsonElement value : array(row, "blocks", schema >= 8 ? 512 : 64)) {
@@ -380,7 +393,9 @@ record JourneyConfig(Map<String, Destination> destinations, List<Route> routes, 
             }
             Attachment region = schema >= 8 ? singleAttachment(row.get("region"), "component region") : null;
             if (blocks.isEmpty() && region == null) throw new IllegalArgumentException("Component " + label + " needs at least one block or a region.");
-            result.add(new Component(label, blocks, region));
+            int minimum = schema >= 11 ? (int) integer(row.get("minimumPercent"), "minimumPercent", 1, 100) : 100;
+            String tag = schema >= 11 && !row.get("replacementTag").isJsonNull() ? namespacedId(row, "replacementTag") : null;
+            result.add(new Component(label, blocks, region, minimum, tag));
         }
         return List.copyOf(result);
     }

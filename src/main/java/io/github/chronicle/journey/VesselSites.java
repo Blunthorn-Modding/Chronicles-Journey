@@ -85,7 +85,8 @@ final class VesselSites {
             var max = offset(attached, region.max(), bounds);
             var blocks = previous != null && !requested.blocks().isEmpty() ? previous.blocks()
                     : captureRegion(server, bounds, region.id(), min, max);
-            components.add(new JourneyConfig.Component(requested.label(), blocks, attached));
+            components.add(new JourneyConfig.Component(requested.label(), blocks, attached,
+                    requested.minimumPercent(), requested.replacementTag()));
         }
         var registered = new JourneyConfig.Vessel(vessel.name(), vessel.initialDestination(), vessel.region(), vessel.regionRevision(),
                 vessel.stores(), chests, points);

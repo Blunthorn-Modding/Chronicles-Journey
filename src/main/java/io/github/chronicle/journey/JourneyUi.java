@@ -24,7 +24,7 @@ final class JourneyUi {
     enum Action { SELECT, REFRESH, REVIEW, CONFIRM, BACK, SAVE }
 
     record Request(Action action, UUID token, String value) implements CustomPayload {
-        static final Id<Request> ID = new Id<>(Identifier.of("chronicle_journey", "ui_request_v6"));
+        static final Id<Request> ID = new Id<>(Identifier.of("chronicle_journey", "ui_request_v7"));
         static final PacketCodec<RegistryByteBuf, Request> CODEC = PacketCodec.ofStatic((buf, value) -> {
             buf.writeEnumConstant(value.action);
             buf.writeUuid(value.token);
@@ -38,7 +38,7 @@ final class JourneyUi {
     }
 
     record View(boolean editor, boolean open, String data) implements CustomPayload {
-        static final Id<View> ID = new Id<>(Identifier.of("chronicle_journey", "ui_view_v6"));
+        static final Id<View> ID = new Id<>(Identifier.of("chronicle_journey", "ui_view_v7"));
         static final PacketCodec<RegistryByteBuf, View> CODEC = PacketCodec.ofStatic((buf, value) -> {
             buf.writeBoolean(value.editor);
             buf.writeBoolean(value.open);
@@ -53,7 +53,7 @@ final class JourneyUi {
     }
 
     record Chart(UUID token, String vessel, String dock, String selected, List<Node> nodes, List<Edge> edges,
-                 List<Supply> supplies, List<String> condition, List<String> aboard, List<String> ashore,
+                 List<Supply> supplies, List<VesselReadiness.Condition> condition, List<String> aboard, List<String> ashore,
                  String notice, boolean canReview, boolean reviewing) {}
     record Node(String id, String label, int x, int y, boolean visited, List<ChartNote> notes) {
         Node { notes = List.copyOf(notes); }

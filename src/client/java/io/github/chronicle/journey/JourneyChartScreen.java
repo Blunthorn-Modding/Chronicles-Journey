@@ -258,10 +258,14 @@ final class JourneyChartScreen extends Screen {
             if (state.condition().isEmpty()) context.drawTextWithShadow(textRenderer, Text.literal("No component checks to display."), x, row + 13, MUTED);
             int from = page * rows;
             for (int index = from; index < Math.min(state.condition().size(), from + rows); index++) {
-                String condition = state.condition().get(index);
+                var condition = state.condition().get(index);
                 row += DETAIL_ROW;
-                context.drawTextWithShadow(textRenderer, Text.literal(textRenderer.trimToWidth("* " + condition, detailWidth - 28)), x, row,
-                        condition.toLowerCase(java.util.Locale.ROOT).contains("ready") ? MINT : RUST);
+                int color = condition.ready() ? MINT : RUST;
+                String integrity = condition.percent() + "% / min " + condition.minimumPercent() + "%";
+                int valueX = left + detailWidth - 14 - textRenderer.getWidth(integrity);
+                context.drawTextWithShadow(textRenderer, textRenderer.trimToWidth(condition.label(), Math.max(1, valueX - x - 8)),
+                        x, row, color);
+                context.drawTextWithShadow(textRenderer, integrity, valueX, row, color);
             }
         } else {
             int page = detailPage - supplies - conditions;

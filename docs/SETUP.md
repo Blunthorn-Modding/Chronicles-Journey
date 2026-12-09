@@ -31,7 +31,7 @@ The Host review pack contains `Journey Review Server\Start-Journey-Server.cmd`. 
 
 ## Configuration file reference
 
-The editor saves `world/chronicle/journey.json` in schema 10. Schemas 1 through 9 still load, including earlier Event-based routes and notes. Earlier charts get default marker positions and a route distance of 1 wherever those fields were absent. Schema 5 per-traveler bread and schema 5–6 distance × crew bread become pooled food at the same bread-equivalent quantity. To edit the file directly, stop the server. Replace the illustrative dimension keys, site IDs and revisions with those of your map.
+The editor saves `world/chronicle/journey.json` in schema 11. Schemas 1 through 10 still load, including earlier Event-based routes and notes. Older readiness components require 100% of their recorded block types. Earlier charts get default marker positions and a route distance of 1 wherever those fields were absent. Schema 5 per-traveler bread and schema 5–6 distance × crew bread become pooled food at the same bread-equivalent quantity. To edit the file directly, stop the server. Replace the illustrative dimension keys, site IDs and revisions with those of your map.
 
 ```json
 {
@@ -50,7 +50,8 @@ The editor saves `world/chronicle/journey.json` in schema 10. Schemas 1 through 
       {"item":"#c:foods","count":2,"unit":"items","basis":"distance_traveler"}]}
   ],
   "requiredComponents": [
-    {"label":"Engine","region":{"id":"engine","revision":1,"origin":{"x":120,"y":64,"z":80}},"blocks":[
+    {"label":"Engine","minimumPercent":100,"replacementTag":null,
+     "region":{"id":"engine","revision":1,"origin":{"x":120,"y":64,"z":80}},"blocks":[
       {"x":0,"y":0,"z":0,"block":"minecraft:iron_block"},
       {"x":1,"y":0,"z":0,"block":"minecraft:iron_block"}
     ]}
@@ -74,6 +75,8 @@ Use `/chronicle journey inspect <route>` as an operator to check a registered ve
 Schema 4 and later can register the vessel at a configured destination in its initial Core Region. On a save with completed older transfers, use a Region matching the last recorded footprint and select the destination where the ship is actually docked. Journey records the departure and arrival destination IDs with each move. Once moved, the journal supplies the current bounds, so you can prepare a return trip without creating another Region. Use a route whose origin is the ship's current destination.
 
 Vanilla standing, wall and hanging signs travel with the ship, including both faces, color, glow and wax. Include the deck, wall or ceiling holding the sign in the vessel Region. A wall-hanging sign chain needs a mount at one end inside the same Region.
+
+Vanilla furnaces, smokers and blast furnaces can be part of the engine or galley. Let them cool completely before departure and leave either the input slot or the fuel slot empty. Their remaining contents, orientation, custom names and recipe history travel with them.
 
 The ship supports up to 16 single chests or barrels as supply stores. Journey follows attached Core **Block** sites to the ship's current dock and retains the legacy `stores` offsets in existing saves. Keep Core-managed loot chests outside the departure and landing footprints. Their refill and collection history is tied to world coordinates. Paid passages count plain stacks in the registered stores. Journey reserves exact item costs first, then draws pooled food from the remaining inventory in store and slot order. The quote shows what is aboard, what will remain, and the whole food items spent. A final food item can supply more saturation than needed. Named, customized and unrelated items stay aboard.
 
@@ -105,9 +108,13 @@ The crew reads discovered notes in **Notes** on the navigation table. A note app
 
 ## Physical readiness
 
-In **Readiness**, add a component such as an engine and select its Region. Each of the 16 supported components can capture up to 512 non-air blocks inside the hull. Use blocks supported by the transfer pilot, such as iron blocks and oak planks. The captured pattern follows the hull on later passages. Use **Recapture region** and save after deliberately rebuilding a component. Existing components defined by explicit offsets keep their recorded patterns.
+In **Readiness**, add a component such as an engine, deck or steering assembly and select its Region. Each of the 16 supported components can capture up to 512 non-air blocks inside the hull. Use blocks supported by the transfer pilot, such as iron blocks and oak planks. The captured pattern follows the hull on later passages. Use **Recapture region** and save after deliberately rebuilding a component.
 
-Inspection reports a missing or incorrect block for each damaged component. Preparing or confirming a departure checks the current pattern, including if someone breaks a block after preparation. Players can repair a component by replacing the required blocks. Changes elsewhere in the vessel still require the draft's block and cargo evidence to match at confirmation.
+Set **Minimum (%)** to the share of baseline positions that must still match. A four-block deck at 75% can travel with three matching blocks. An engine at 100% needs every captured block. The check compares the exact fraction to the threshold. Decorations outside those positions have no effect on integrity.
+
+Leave **Replacement tag** blank for exact materials. To allow interchangeable planks, enter `#minecraft:planks`. The tag applies to positions whose original block belongs to it. An iron block in the same component still requires iron. In JSON, use the tag ID without the leading `#`, or use `null` for exact materials.
+
+The navigation table's **Ship condition** page shows current integrity and the minimum for each component. Inspection also shows block counts and gives a repair location when integrity is below the minimum. Journey checks the live blocks again at confirmation. Damage and repairs move with the ship.
 
 An empty `requiredComponents` list leaves readiness unconfigured. Use the **Readiness** tab to add components to an existing save. Resolve any prepared transfer before saving editor changes. Recovery of a committed passage uses the snapshots that were already approved.
 

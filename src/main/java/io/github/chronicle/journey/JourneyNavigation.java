@@ -188,7 +188,7 @@ final class JourneyNavigation {
                                    VesselRegistration.Dock dock, JourneyConfig.Route route) {
         var aboard = new ArrayList<String>();
         var ashore = new ArrayList<String>();
-        var condition = new ArrayList<String>();
+        List<VesselReadiness.Condition> condition = List.of();
         PassengerManifest manifest = null;
         VesselSupplies.Quote quote = null;
         List<Integer> stores = List.of();
@@ -204,14 +204,11 @@ final class JourneyNavigation {
             var bounds = dock.sourceFor(route);
             manifest = CrewBoarding.manifest(server, bounds, roster);
             var evidence = Journey.inspect(server, config, route, bounds, manifest);
-            for (var component : config.requiredComponents()) {
-                var problems = VesselReadiness.problems(evidence.source(), List.of(component));
-                condition.add(problems.isEmpty() ? component.label() + " ready" : problems.getFirst());
-            }
+            condition = VesselReadiness.evaluate(evidence.source(), config.requiredComponents());
             var costs = VesselSupplies.costs(route, manifest);
             stores = Journey.stores(server, config, bounds, null, costs.isEmpty());
             quote = VesselSupplies.preview(server, evidence, costs, stores);
-            VesselReadiness.requireReady(evidence.source(), config.requiredComponents());
+            VesselReadiness.requireReady(condition);
             manifest.requireBoardingPolicy(config.allowAshore());
             String shortage = quote.shortage(stores.size());
             if (shortage != null) throw new IllegalStateException(shortage);
@@ -259,7 +256,7 @@ final class JourneyNavigation {
         ChartSession(int tick) { lastRequest = tick; }
     }
 
-    private record Preview(List<String> aboard, List<String> ashore, List<String> condition, PassengerManifest manifest,
+    private record Preview(List<String> aboard, List<String> ashore, List<VesselReadiness.Condition> condition, PassengerManifest manifest,
                            VesselSupplies.Quote quote, List<Integer> stores, String problem) {
         Review proof(Journey.Setup setup, JourneyConfig.Route route) throws IOException {
             var evidence = quote.evidence();

@@ -178,7 +178,7 @@ final class JourneyConfigTest {
         assertEquals(125, legacy.destinations().get("isles").y());
         assertTrue(legacy.allowAshore());
         assertTrue(!legacy.crewCanDepart());
-        assertTrue(new String(legacy.encode(), StandardCharsets.UTF_8).contains("\"schema\":10"));
+        assertTrue(new String(legacy.encode(), StandardCharsets.UTF_8).contains("\"schema\":11"));
         assertEquals(1, legacy.routes().getFirst().distance());
         assertEquals(JourneyConfig.Basis.FIXED, legacy.routes().getFirst().supplies().getFirst().basis());
     }
@@ -269,7 +269,23 @@ final class JourneyConfigTest {
         assertEquals(config, JourneyConfig.decode(config.encode()));
         assertThrows(IllegalArgumentException.class, () -> decode(withClue.replace("\"destination\":\"isles\"", "\"destination\":\"missing\"")));
         assertThrows(IllegalArgumentException.class, () -> decode(withClue.replace(note, note + "," + note)));
-        assertTrue(decode(base.replace(",\"bookClues\":[]", "").replace("\"schema\":10", "\"schema\":9")).bookClues().isEmpty());
+        assertTrue(decode(base.replace(",\"bookClues\":[]", "").replace("\"schema\":11", "\"schema\":9")).bookClues().isEmpty());
+    }
+
+    @Test
+    void readinessSettingsRoundTripAndOlderComponentsRequireExactFullIntegrity() {
+        var config = decode(withComponents("{\"label\":\"Deck\",\"blocks\":[{\"x\":0,\"y\":0,\"z\":0,\"block\":\"minecraft:oak_planks\"}]}"));
+        var old = config.requiredComponents().getFirst();
+        assertEquals(100, old.minimumPercent());
+        assertNull(old.replacementTag());
+        String encoded = new String(config.encode(), StandardCharsets.UTF_8).replace("\"minimumPercent\":100,\"replacementTag\":null",
+                "\"minimumPercent\":75,\"replacementTag\":\"minecraft:planks\"");
+        var current = decode(encoded);
+        var deck = current.requiredComponents().getFirst();
+        assertEquals(75, deck.minimumPercent());
+        assertEquals("minecraft:planks", deck.replacementTag());
+        assertEquals(current, JourneyConfig.decode(current.encode()));
+        assertThrows(IllegalArgumentException.class, () -> decode(encoded.replace("\"minimumPercent\":75", "\"minimumPercent\":0")));
     }
 
     private static JourneyConfig decode(String content) {

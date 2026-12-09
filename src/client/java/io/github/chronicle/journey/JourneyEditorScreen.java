@@ -588,11 +588,14 @@ final class JourneyEditorScreen extends Screen {
         int half = Math.max(80, (width - 4) / 2);
         input(x, y, half, "Component label", value.label, v -> value.label = v);
         button("Delete component", x + half + 4, y + 9, width - half - 4, () -> { draft.components.remove(component); component = clamp(component, draft.components.size()); clearAndInit(); }, editable());
-        button("Engine Region: " + attachmentLabel(value.region, "Choose Region"), x, y + 27, width, () -> chooseComponentRegion(value), editable());
+        button("Component Region: " + attachmentLabel(value.region, "Choose Region"), x, y + 27, width, () -> chooseComponentRegion(value), editable());
         button("Recapture region", x, y + 51, width, () -> { value.blocks.clear(); clearAndInit(); }, editable() && value.region != null);
+        input(x, y + 76, half, "Minimum (%)", value.minimumPercent, 3, v -> value.minimumPercent = v);
+        input(x + half + 4, y + 76, width - half - 4, "Replacement tag", value.replacementTag, 129,
+                v -> value.replacementTag = v);
         if (!value.blocks.isEmpty()) {
-            String baseline = (value.region == null ? "Legacy" : "Captured") + " baseline: " + value.blocks.size() + " block checks";
-            fieldLabels.add(new FieldLabel(baseline, x, y + 80, width));
+            String baseline = "Baseline: " + value.blocks.size() + " block checks";
+            fieldLabels.add(new FieldLabel(baseline, x, y + 105, width));
         }
     }
 
@@ -958,6 +961,8 @@ final class JourneyEditorScreen extends Screen {
             for (var entry : config.requiredComponents()) {
                 var component = new Component(entry.label());
                 component.region = entry.region();
+                component.minimumPercent = Integer.toString(entry.minimumPercent());
+                component.replacementTag = entry.replacementTag() == null ? "" : "#" + entry.replacementTag();
                 for (var block : entry.blocks()) {
                     var offset = block.offset();
                     component.blocks.add(new RequiredBlock(block.block(), offset.x(), offset.y(), offset.z()));
@@ -998,7 +1003,7 @@ final class JourneyEditorScreen extends Screen {
             var required = new ArrayList<JourneyConfig.Component>();
             for (var component : components) {
                 var blocks = component.blocks.stream().map(block -> new JourneyConfig.RequiredBlock(position(block.position), block.id.trim())).toList();
-                required.add(new JourneyConfig.Component(component.label.trim(), blocks, component.region));
+                required.add(component.encode(blocks));
             }
             var registration = vessel == null ? null : new JourneyConfig.Vessel(vessel.name.trim(), vessel.initial.trim(), vessel.region,
                     vessel.regionRevision, vessel.stores.stream().map(Draft::position).toList(), vessel.chests, vessel.respawnPoints);
@@ -1062,7 +1067,25 @@ final class JourneyEditorScreen extends Screen {
         }
     }
     private static final class Vessel { String name,initial,region; long regionRevision; final List<Position> stores=new ArrayList<>(); final List<JourneyConfig.Attachment> chests=new ArrayList<>(); final List<JourneyConfig.Attachment> respawnPoints=new ArrayList<>(); Vessel(String name,String initial,String region,long revision){this.name=name;this.initial=initial;this.region=region;regionRevision=revision;} }
-    private static final class Component { String label; JourneyConfig.Attachment region; final List<RequiredBlock> blocks=new ArrayList<>(); Component(String label){this.label=label;} }
+    private static final class Component {
+        String label;
+        JourneyConfig.Attachment region;
+        String minimumPercent = "100";
+        String replacementTag = "";
+        final List<RequiredBlock> blocks = new ArrayList<>();
+
+        Component(String label) { this.label = label; }
+
+        JourneyConfig.Component encode(List<JourneyConfig.RequiredBlock> captured) {
+            if (!minimumPercent.matches("[0-9]{1,3}")) {
+                throw new IllegalArgumentException("Enter a minimum integrity from 1 to 100 for " + label + ".");
+            }
+            String tag = replacementTag.trim();
+            if (tag.startsWith("#")) tag = tag.substring(1);
+            return new JourneyConfig.Component(label.trim(), captured, region, Integer.parseInt(minimumPercent),
+                    tag.isEmpty() ? null : tag);
+        }
+    }
     private static final class RequiredBlock { String id; final Position position; RequiredBlock(String id,int x,int y,int z){this.id=id;position=new Position(x,y,z);} }
     private static final class Position { int x,y,z; Position(int x,int y,int z){this.x=x;this.y=y;this.z=z;} }
 }

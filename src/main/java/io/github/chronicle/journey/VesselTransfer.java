@@ -218,10 +218,15 @@ final class VesselTransfer {
         if (!id.getNamespace().equals("minecraft") || !state.getFluidState().isEmpty()) return false;
         String path = id.getPath();
         return state.isAir() || state.isOf(Blocks.CHEST) || state.isOf(Blocks.BARREL) || state.isOf(Blocks.LECTERN)
+                || isVanillaSmelter(state)
                 || state.getBlock() instanceof AbstractSignBlock
                 || state.isOf(Blocks.CARTOGRAPHY_TABLE) || state.isOf(Blocks.STONE) || state.isOf(Blocks.GLASS)
                 || state.isOf(Blocks.IRON_BLOCK) || path.endsWith("_planks")
                 || path.endsWith("_log") || path.endsWith("_wood") || path.endsWith("_wool") || path.endsWith("_concrete");
+    }
+
+    static boolean isVanillaSmelter(BlockState state) {
+        return state.isOf(Blocks.FURNACE) || state.isOf(Blocks.SMOKER) || state.isOf(Blocks.BLAST_FURNACE);
     }
 
     private static ServerWorld checkedWorld(MinecraftServer server, AreaBounds bounds, Set<UUID> travelers) {
