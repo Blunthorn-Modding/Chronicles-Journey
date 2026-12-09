@@ -73,6 +73,10 @@ The first discovery source is a managed Core book. Each gated edge pins both the
 
 A two-client Multiworld fixture confirmed that opening the configured managed book revealed the route to a non-operator crew member. The preset flag left it locked. The crew could still view and use the route after a restart and at the start of the next session. An unrelated gated route stayed hidden.
 
+Schema 10 adds the book-first **Clues** authoring flow. The lore stays in an ordinary Core book. Journey records a successful opening of an authentic copy during eligible play, using Core's existing managed-book authority. It saves the opening for the assigned book and island together. The same visibility filter applies to the map, both directions of connected routes, command suggestions and passage authorization. Existing direct Event gates can still add a route-specific condition. [Book clues](SETUP.md#book-clues)
+
+The native Host fixture assigned the book using the editor and attempted to select the hidden route. Opening a personal copy and receiving the managed copy left both directions hidden. Opening the managed copy revealed the island and both passages, and a restart loaded the same discovery from the campaign save.
+
 The review lab verified that the editor saved a note at GUI scale 2, the crew chart omitted the note until the managed book was opened, and the same note appeared after restarting the world.
 
 ## Navigation table and organizer editor

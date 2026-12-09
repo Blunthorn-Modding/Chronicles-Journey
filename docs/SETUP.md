@@ -8,8 +8,8 @@ If the test server has several scenarios installed, use `{"schema":1,"scenarioId
 
 Create each landing Point in Chronicle's Locations editor. Use **Regions** to mark the hull, deck and the space the crew stands in. Operator editing mode and a non-active session are required to save Journey settings. In the Chronicle menu, open **Game setup → Journey expedition → Open expedition editor**.
 
-1. In **Islands**, add or select an island in the left list. Give it a name and choose its Core landing Point. Click the chart or enter its X and Y coordinates to place its marker. Use **Notes** to add descriptions and intelligence with a book clue for each entry.
-2. In **Routes**, add or select a route by its destination in the left list. Set its origin, destination and distance under **Route**. Add a separate route for the return. In **Costs**, use **Add cost** to choose Fuel, Food or Other item, then select existing costs on the left and edit them on the right. A route with no costs is free. In **Discovery**, choose **Always visible** or select a Core Event to reveal the passage.
+1. In **Islands**, add or select an island in the left list. Give it a name and choose its Core landing Point. Click the chart or enter its X and Y coordinates to place its marker.
+2. In **Routes**, add or select a route by its destination in the left list. Set its origin, destination and distance under **Route**. Add a separate route for the return. In **Costs**, use **Add cost** to choose Fuel, Food or Other item, then select existing costs on the left and edit them on the right. A route with no costs is free. For an island discovery, use **Clues**.
 3. In **Vessel**, register the ship and choose its initial dock and hull Region. In Core's Locations editor, mark each supply chest or barrel with a **Block** site, then choose it with **Add supply chest**. **Add respawn Point** is directly below it. For an engine, mark the whole assembly with a Core Region and select it for a component in **Readiness**. Saving captures the blocks in that Region.
 4. In **Rules**, choose whether crew may stay ashore, who can confirm departure, and whether ship respawns are enabled. Save the expedition to apply the settings.
 
@@ -31,26 +31,23 @@ The Host review pack contains `Journey Review Server\Start-Journey-Server.cmd`. 
 
 ## Configuration file reference
 
-The editor saves `world/chronicle/journey.json` in schema 9. Schemas 1 through 8 still load with empty destination notes. Earlier charts get default marker positions and a route distance of 1 wherever those fields were absent. Schema 5 per-traveler bread and schema 5–6 distance × crew bread become pooled food at the same bread-equivalent quantity. Other pricing rules carry forward. To edit the file directly, stop the server. Replace the illustrative dimension keys, site IDs and revisions with those of your map.
+The editor saves `world/chronicle/journey.json` in schema 10. Schemas 1 through 9 still load, including earlier Event-based routes and notes. Earlier charts get default marker positions and a route distance of 1 wherever those fields were absent. Schema 5 per-traveler bread and schema 5–6 distance × crew bread become pooled food at the same bread-equivalent quantity. To edit the file directly, stop the server. Replace the illustrative dimension keys, site IDs and revisions with those of your map.
 
 ```json
 {
-  "schema": 9,
+  "schema": 10,
   "destinations": [
     {"id":"sky_dock","label":"Sky Dock","dimension":"minecraft:overworld","landingPoint":"dock_landing","pointRevision":1,"x":200,"y":650,"notes":[]},
-    {"id":"verdant_isles","label":"Verdant Isles","dimension":"journey:verdant_isles","landingPoint":"isles_landing","pointRevision":2,"x":750,"y":250,
-      "notes":[{"kind":"learned_fact","title":"The northern fuel depot","text":"The chart marks a coal depot north of the landing.",
-        "discovery":{"event":"journey:isles_chart_found","book":"journey:isles_chart"}}]}
+    {"id":"verdant_isles","label":"Verdant Isles","dimension":"journey:verdant_isles","landingPoint":"isles_landing","pointRevision":2,"x":750,"y":250,"notes":[]}
   ],
+  "bookClues": [{"book":"journey:isles_chart","destination":"verdant_isles"}],
   "routes": [
     {"id":"to_isles","from":"sky_dock","to":"verdant_isles","distance":3,"costs":[
       {"item":"minecraft:coal","count":4,"unit":"items","basis":"distance"},
-      {"item":"#c:foods","count":2,"unit":"items","basis":"distance_traveler"}],
-      "discovery":{"event":"journey:isles_chart_found","book":"journey:isles_chart"}},
+      {"item":"#c:foods","count":2,"unit":"items","basis":"distance_traveler"}]},
     {"id":"to_dock","from":"verdant_isles","to":"sky_dock","distance":3,"costs":[
       {"item":"minecraft:coal","count":4,"unit":"items","basis":"distance"},
-      {"item":"#c:foods","count":2,"unit":"items","basis":"distance_traveler"}],
-      "discovery":{"event":"journey:isles_chart_found","book":"journey:isles_chart"}}
+      {"item":"#c:foods","count":2,"unit":"items","basis":"distance_traveler"}]}
   ],
   "requiredComponents": [
     {"label":"Engine","region":{"id":"engine","revision":1,"origin":{"x":120,"y":64,"z":80}},"blocks":[
@@ -82,19 +79,27 @@ The ship supports up to 16 single chests or barrels as supply stores. Journey fo
 
 For a registered ship use `/chronicle journey boarding`, `/chronicle journey passage prepare <route>`, or `/chronicle journey transfer prepare <route>` from the appropriate pilot. These commands use the registered footprint and stores. The chart also shows the current dock.
 
+## Book clues
+
+1. Write the book in Core’s **Books & Lore**. Include the island’s lore and the information the crew can learn.
+2. Open **Game setup → Journey expedition → Clues**. Select the existing book, choose **Mark as clue**, select the island, and save.
+3. Give the crew a way to obtain a managed copy. An enrolled player opens the actual book from their hand during play. The island and any eligible passages appear on the shared chart the next time it opens or refreshes.
+
+The initial dock is visible from the start. Every other island assigned to a clue stays hidden until the crew opens one of its assigned books. The same book can reveal one island at a time. Discovery is saved for the book and island together in `world/chronicle/journey-clues.json`, so changing the assigned island requires opening the book again for that island.
+
 ## Route discovery
 
-In **Books & Lore**, prepare the managed clue book. In Core's **Events**, create an enabled, once-per-campaign system Event with **Book found** or **Book opened** as its source and choose that book. Then select the Event in the Journey route's **Discovery** tab. The editor pairs the Event with its book. Arm the Event before the crew can encounter the clue. Select the same Event on both directions if either direction would reveal a secret destination. The file format stores the pair in the route's `discovery` object.
+For a route that needs its own discovery condition, choose an enabled, once-per-campaign Core Event under **Routes → Discovery**. The Event pins a specific **Book found** or **Book opened** source. The route appears after both islands are visible and the route's own Event completes. Choose **No extra clue** to use the islands' visibility alone.
 
 Enrolled crew see their shared chart at the navigation table or via `/chronicle journey routes`. A completed gameplay Event makes the route visible and available for departure. A manual Event run, a flag edit, a plain book or an editor preview leaves the route locked. Manually running the Event consumes its once-per-campaign run.
 
 Discovery carries across normal session changes and server restarts. An explicit Core reset of the Event removes its active completion and locks the route again. A committed transfer can still finish using its saved evidence.
 
-Routes without `discovery` are known at the start. Schema 1 and 2 saves retain those starting routes. When upgrading a schema 1 save to schema 3 for discovery, include `"requiredComponents":[]` if you have no readiness rules.
+Routes without `discovery` become visible with their islands. Schema 1 and 2 saves retain their starting routes. When updating a schema 1 save to schema 3 for route discovery, include `"requiredComponents":[]` if you have no readiness rules.
 
 ## Destination notes
 
-Select an island in the expedition editor and open **Notes → Add note**. Enter a title and text, select **Historical record**, **Rumour** or **Learned fact**, and choose the book clue. A destination can have up to eight notes, each with a title up to 48 characters and text up to 240 characters. Use the same Core setup and arming steps as route discovery. A note can share a clue with a route or have its own.
+Existing charts with separate Event-based notes retain those notes. Select that island in the expedition editor and open **Notes** to edit or remove an existing entry. Keep new lore in the book you assign on the **Clues** tab.
 
 The crew reads discovered notes in **Notes** on the navigation table. A note appears when its book Event completes and the island is visible on the chart. The discovery is shared across the crew and survives a restart. Refresh or reopen the chart after finding a clue. Resetting the Core Event hides the note until the crew earns the corresponding completion again.
 

@@ -9,12 +9,16 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
-/** Projects the crew's chart from Core's durable, once-only in-world Event completions. */
+/** Filters the chart and passages by the crew's trusted book openings and legacy Event completions. */
 final class RouteDiscovery {
     private RouteDiscovery() {}
 
-    static List<JourneyConfig.Route> knownRoutes(JourneyConfig config, Map<String, EventExecution> executions) {
-        return config.routes().stream().filter(route -> known(route, executions)).toList();
+    static List<JourneyConfig.Route> knownRoutes(JourneyConfig config, Map<String, EventExecution> executions,
+                                                Set<BookClueProgress.Opening> opened) {
+        var hidden = new HashSet<>(config.bookClues().values());
+        hidden.removeAll(revealedIslands(config, opened));
+        return config.routes().stream().filter(route -> !hidden.contains(route.from()) && !hidden.contains(route.to())
+                && known(route, executions)).toList();
     }
 
     static boolean known(JourneyConfig.Route route, Map<String, EventExecution> executions) {
@@ -22,8 +26,8 @@ final class RouteDiscovery {
     }
 
     static List<JourneyUi.Node> chartNodes(JourneyConfig config, String dock, Set<String> visited, List<JourneyConfig.Route> knownRoutes,
-                                           Map<String, EventExecution> executions) {
-        var known = new HashSet<String>();
+                                           Map<String, EventExecution> executions, Set<BookClueProgress.Opening> opened) {
+        var known = revealedIslands(config, opened);
         known.add(dock);
         for (var route : knownRoutes) {
             known.add(route.from());
@@ -35,6 +39,14 @@ final class RouteDiscovery {
             return new JourneyUi.Node(destination.id(), destination.label(), destination.x(), destination.y(),
                     destination.id().equals(dock) || visited.contains(destination.id()), notes);
         }).toList();
+    }
+
+    private static HashSet<String> revealedIslands(JourneyConfig config, Set<BookClueProgress.Opening> opened) {
+        var revealed = new HashSet<String>();
+        for (var opening : opened) {
+            if (opening.destination().equals(config.bookClues().get(opening.book()))) revealed.add(opening.destination());
+        }
+        return revealed;
     }
 
     private static boolean discovered(JourneyConfig.Discovery discovery, Map<String, EventExecution> executions) {

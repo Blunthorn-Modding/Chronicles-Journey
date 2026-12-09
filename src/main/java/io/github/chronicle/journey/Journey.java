@@ -9,8 +9,10 @@ import io.github.chronicle.core.menu.CoreMenuModel.Fact;
 import io.github.chronicle.core.persistence.AtomicDataFile;
 import io.github.chronicle.core.play.EventExecution;
 import io.github.chronicle.core.server.AuthoringRuntime;
+import io.github.chronicle.core.server.BookDeliveryRuntime;
 import io.github.chronicle.core.server.CampaignRuntimeLifecycle;
 import io.github.chronicle.core.server.Departures;
+import io.github.chronicle.core.server.EventSources;
 import io.github.chronicle.core.server.GameSetupTools;
 import io.github.chronicle.core.server.PackagedScenarios;
 import io.github.chronicle.core.server.PlayRuntime;
@@ -29,11 +31,13 @@ import net.fabricmc.fabric.api.command.v2.CommandRegistrationCallback;
 import net.minecraft.command.CommandSource;
 import net.minecraft.command.argument.BlockPosArgumentType;
 import net.minecraft.command.argument.UuidArgumentType;
+import net.minecraft.item.ItemStack;
 import net.minecraft.registry.Registries;
 import net.minecraft.registry.RegistryKey;
 import net.minecraft.registry.RegistryKeys;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.command.ServerCommandSource;
+import net.minecraft.server.network.ServerPlayerEntity;
 import net.minecraft.text.Text;
 import net.minecraft.util.Identifier;
 import net.minecraft.util.WorldSavePath;
@@ -49,6 +53,7 @@ public final class Journey implements ModInitializer {
     private static final Logger LOGGER = LoggerFactory.getLogger("chronicle_journey");
     private static final Map<MinecraftServer, Setup> SETUPS = new IdentityHashMap<>();
     private static final Map<MinecraftServer, TransferJournal> JOURNALS = new IdentityHashMap<>();
+    private static final Map<MinecraftServer, BookClueProgress> CLUE_PROGRESS = new IdentityHashMap<>();
     private static final Map<MinecraftServer, Admission> ADMISSION_HOLDS = new ConcurrentHashMap<>();
 
     @Override
@@ -60,6 +65,7 @@ public final class Journey implements ModInitializer {
         CampaignRuntimeLifecycle.onClose(server -> {
             SETUPS.remove(server);
             JOURNALS.remove(server);
+            CLUE_PROGRESS.remove(server);
             ADMISSION_HOLDS.remove(server);
         });
         CommandRegistrationCallback.EVENT.register((dispatcher, registryAccess, environment) -> {
@@ -111,7 +117,7 @@ public final class Journey implements ModInitializer {
                     feedback(source, config.vessel().name() + " is docked at " + config.destinations().get(dock.destination()).label() + ".");
                 }
             }
-            var routes = RouteDiscovery.knownRoutes(config, executions(server));
+            var routes = RouteDiscovery.knownRoutes(config, executions(server), openedClues(server));
             if (routes.isEmpty()) return feedback(source, "The crew has no known Journey routes.");
             var destinations = config.destinations();
             feedback(source, "Known Journey routes");
@@ -155,7 +161,7 @@ public final class Journey implements ModInitializer {
             var server = context.getSource().getServer();
             Setup setup = SETUPS.get(server);
             var routes = setup == null || setup.config() == null ? List.<JourneyConfig.Route>of()
-                    : RouteDiscovery.knownRoutes(setup.config(), executions(server));
+                    : RouteDiscovery.knownRoutes(setup.config(), executions(server), openedClues(server));
             return CommandSource.suggestMatching(routes.stream().map(JourneyConfig.Route::id)
                     .map(StringArgumentType::escapeIfRequired), builder);
         }).then(region);
@@ -289,14 +295,39 @@ public final class Journey implements ModInitializer {
     }
 
     static JourneyConfig.Route knownRoute(MinecraftServer server, JourneyConfig config, String id) {
-        var executions = executions(server);
-        return config.routes().stream().filter(route -> route.id().equals(id) && RouteDiscovery.known(route, executions))
+        return RouteDiscovery.knownRoutes(config, executions(server), openedClues(server)).stream().filter(route -> route.id().equals(id))
                 .findFirst().orElseThrow(() -> new IllegalArgumentException("No known Journey route matches that ID."));
     }
 
     static Map<String, EventExecution> executions(MinecraftServer server) {
         var state = PlayRuntime.available(server);
         return state == null ? Map.of() : state.executions();
+    }
+
+    static Set<BookClueProgress.Opening> openedClues(MinecraftServer server) {
+        var progress = CLUE_PROGRESS.get(server);
+        return progress == null ? Set.of() : progress.opened();
+    }
+
+    /** Called only after vanilla successfully opens the item on the server. */
+    public static void recordBookClue(ServerPlayerEntity player, ItemStack stack) {
+        var server = player.getEntityWorld().getServer();
+        var config = activeConfig(server);
+        if (config == null || config.bookClues().isEmpty() || !EventSources.active(player)) return;
+        try {
+            String book = BookDeliveryRuntime.authenticBook(server, stack);
+            if (book == null) return;
+            String destination = config.bookClues().get(book);
+            if (destination == null) return;
+            var progress = CLUE_PROGRESS.get(server);
+            if (progress == null) throw new IllegalStateException("Journey clue progress did not load.");
+            if (progress.recordOpening(new BookClueProgress.Opening(book, destination))) {
+                player.sendMessage(Text.literal("The crew chart has been updated."), false);
+            }
+        } catch (IOException | IllegalStateException failure) {
+            LOGGER.error("Unable to record a Journey book clue.", failure);
+            player.sendMessage(Text.literal("Journey could not save this clue. Ask the organizer to check the server log."), false);
+        }
     }
 
     private static boolean operator(ServerCommandSource source) {
@@ -458,6 +489,11 @@ public final class Journey implements ModInitializer {
 
     private static void load(MinecraftServer server) {
         var directory = server.getSavePath(WorldSavePath.ROOT).resolve("chronicle");
+        try {
+            CLUE_PROGRESS.put(server, BookClueProgress.open(directory.resolve("journey-clues.json")));
+        } catch (IOException failure) {
+            LOGGER.error("Unable to load Journey clues. Existing discovery evidence was preserved.", failure);
+        }
         try {
             var journal = TransferJournal.open(directory.resolve("journey-transfer.bin"));
             JOURNALS.put(server, journal);

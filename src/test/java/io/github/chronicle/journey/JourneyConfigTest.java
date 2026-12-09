@@ -178,7 +178,7 @@ final class JourneyConfigTest {
         assertEquals(125, legacy.destinations().get("isles").y());
         assertTrue(legacy.allowAshore());
         assertTrue(!legacy.crewCanDepart());
-        assertTrue(new String(legacy.encode(), StandardCharsets.UTF_8).contains("\"schema\":9"));
+        assertTrue(new String(legacy.encode(), StandardCharsets.UTF_8).contains("\"schema\":10"));
         assertEquals(1, legacy.routes().getFirst().distance());
         assertEquals(JourneyConfig.Basis.FIXED, legacy.routes().getFirst().supplies().getFirst().basis());
     }
@@ -257,6 +257,19 @@ final class JourneyConfigTest {
         assertThrows(IllegalArgumentException.class, () -> decode(config.replace("Three beacons marked the passage.", "x".repeat(241))));
         assertThrows(IllegalArgumentException.class, () -> decode(config.replace(note,
                 (note + ",").repeat(JourneyConfig.MAX_DESTINATION_NOTES) + note)));
+    }
+
+    @Test
+    void schemaTenMarksAnExistingBookAsAnIslandClueAndRetainsOlderConfigurations() {
+        String base = new String(decode(VALID).encode(), StandardCharsets.UTF_8);
+        String note = "{\"book\":\"journey:chart\",\"destination\":\"isles\"}";
+        String withClue = base.replace("\"bookClues\":[]", "\"bookClues\":[" + note + "]");
+        var config = decode(withClue);
+        assertEquals(java.util.Map.of("journey:chart", "isles"), config.bookClues());
+        assertEquals(config, JourneyConfig.decode(config.encode()));
+        assertThrows(IllegalArgumentException.class, () -> decode(withClue.replace("\"destination\":\"isles\"", "\"destination\":\"missing\"")));
+        assertThrows(IllegalArgumentException.class, () -> decode(withClue.replace(note, note + "," + note)));
+        assertTrue(decode(base.replace(",\"bookClues\":[]", "").replace("\"schema\":10", "\"schema\":9")).bookClues().isEmpty());
     }
 
     private static JourneyConfig decode(String content) {

@@ -13,6 +13,7 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
 import net.minecraft.server.MinecraftServer;
@@ -62,23 +63,25 @@ final class JourneyExpeditionEditor {
             }
             var draft = JourneyConfig.decode(request.value().getBytes(StandardCharsets.UTF_8));
             validateNoteClues(server, draft, setup.config());
+            validateBookClues(server, draft, setup.config());
             var sites = AuthoringRuntime.get(server).service().state().sites();
             var journal = Journey.requireJournal(server);
             journal.requireEmpty();
             var evidence = journal.current();
             var captured = VesselSites.capture(server, draft, setup.config(), evidence);
-            validate(captured, sites, evidence);
+            validate(captured, sites, evidence, Journey.openedClues(server));
             var saved = Journey.saveSetup(server, state.revision(), captured);
             view = view(server, state.token(), saved, "Expedition saved.");
             EDITORS.put(player.networkHandler, view);
         } catch (IllegalArgumentException | IllegalStateException | IOException failure) {
             view = new JourneyUi.Editor(state.token(), state.revision(), state.config(), state.sites(), JourneyNavigation.message(failure), true,
-                    state.discoveryChoices());
+                    state.discoveryChoices(), state.books());
         }
         ServerPlayNetworking.send(player, JourneyUi.View.editor(view, false));
     }
 
-    private static void validate(JourneyConfig config, Map<String, AuthoringSite> sites, TransferJournal.Prepared evidence) {
+    private static void validate(JourneyConfig config, Map<String, AuthoringSite> sites, TransferJournal.Prepared evidence,
+                                 Set<BookClueProgress.Opening> openedClues) {
         for (var destination : config.destinations().values()) {
             var site = sites.get(destination.landingPoint());
             if (!(site instanceof AuthoringSite.Location point) || !point.dimension().equals(destination.dimension())
@@ -98,6 +101,11 @@ final class JourneyExpeditionEditor {
             return;
         }
         var dock = VesselRegistration.current(config, sites, evidence);
+        var clues = config.bookClues().entrySet().stream().filter(entry -> entry.getValue().equals(dock.destination())).toList();
+        if (!clues.isEmpty() && clues.stream().noneMatch(entry -> openedClues.contains(
+                new BookClueProgress.Opening(entry.getKey(), entry.getValue())))) {
+            throw new IllegalArgumentException("The vessel's current dock needs to stay visible.");
+        }
         var bounds = dock.bounds();
         if (bounds.cells() > VesselInspection.MAX_CELLS) throw new IllegalArgumentException("The vessel Region may cover up to 4,096 blocks.");
         for (var store : config.vessel().stores()) requireInside(bounds, store.x(), store.y(), store.z(), "Supply store");
@@ -127,6 +135,15 @@ final class JourneyExpeditionEditor {
         }
     }
 
+    private static void validateBookClues(MinecraftServer server, JourneyConfig draft, JourneyConfig previous) {
+        var oldClues = previous == null ? Map.<String, String>of() : previous.bookClues();
+        for (var entry : draft.bookClues().entrySet()) {
+            if (!entry.getValue().equals(oldClues.get(entry.getKey())) && !BookRuntime.books(server).containsKey(entry.getKey())) {
+                throw new IllegalArgumentException("Choose an existing Books & Lore book for this clue.");
+            }
+        }
+    }
+
     private static void requireInside(AreaBounds bounds, int x, int y, int z, String label) {
         if (x >= bounds.sizeX() || y >= bounds.sizeY() || z >= bounds.sizeZ()) {
             throw new IllegalArgumentException(label + " offset " + x + ", " + y + ", " + z + " is outside the vessel.");
@@ -145,9 +162,19 @@ final class JourneyExpeditionEditor {
                     case AuthoringSite.Anchor ignored -> JourneyUi.SiteKind.CONTAINER;
                 })).toList();
         return new JourneyUi.Editor(token, setup.configHash(), new String(config.encode(), StandardCharsets.UTF_8), sites, notice, true,
-                discoveryChoices(server));
+                discoveryChoices(server), books(server));
     }
 
+    private static List<JourneyUi.LoreBook> books(MinecraftServer server) {
+        try {
+            return BookRuntime.books(server).values().stream()
+                    .sorted(Comparator.comparing(io.github.chronicle.core.books.BookDefinition::title, String.CASE_INSENSITIVE_ORDER)
+                            .thenComparing(io.github.chronicle.core.books.BookDefinition::id))
+                    .map(book -> new JourneyUi.LoreBook(book.id(), book.title(), book.author())).toList();
+        } catch (IllegalStateException unavailable) {
+            return List.of();
+        }
+    }
     private static List<JourneyUi.DiscoveryChoice> discoveryChoices(MinecraftServer server) {
         try {
             var books = BookRuntime.books(server);

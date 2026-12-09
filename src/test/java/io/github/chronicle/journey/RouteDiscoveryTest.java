@@ -31,10 +31,10 @@ final class RouteDiscoveryTest {
     @Test
     void chartProjectsOnlyStartingRoutesAndRoutesRevealedByTheBoundClue() {
         var graph = new JourneyConfig(Map.of(), List.of(START, HIDDEN), List.of(), null);
-        assertEquals(List.of(START), RouteDiscovery.knownRoutes(graph, Map.of()));
+        assertEquals(List.of(START), RouteDiscovery.knownRoutes(graph, Map.of(), Set.of()));
         for (String source : List.of(FOUND, OPENED)) {
             var event = execution(source, BOOK, EventOccurrencePolicy.ONCE, PlayState.DeliverySource.SYSTEM, SAILOR);
-            assertEquals(List.of(START, HIDDEN), RouteDiscovery.knownRoutes(graph, Map.of(EVENT, event)));
+            assertEquals(List.of(START, HIDDEN), RouteDiscovery.knownRoutes(graph, Map.of(EVENT, event), Set.of()));
         }
     }
 
@@ -68,14 +68,14 @@ final class RouteDiscoveryTest {
         var graph = new JourneyConfig(Map.of("dock", dock, "ruins", ruins), List.of(), List.of(), null);
         var valid = execution(OPENED, BOOK, EventOccurrencePolicy.ONCE, PlayState.DeliverySource.SYSTEM, SAILOR);
         var manual = execution(OPENED, BOOK, EventOccurrencePolicy.ONCE, PlayState.DeliverySource.MANUAL, SAILOR);
-        assertEquals(List.of(), RouteDiscovery.chartNodes(graph, "dock", Set.of(), List.of(), Map.of()).getFirst().notes());
-        assertEquals(List.of(), RouteDiscovery.chartNodes(graph, "dock", Set.of(), List.of(), Map.of(EVENT, manual)).getFirst().notes());
-        var nodes = RouteDiscovery.chartNodes(graph, "dock", Set.of("ruins"), List.of(), Map.of(EVENT, valid));
+        assertEquals(List.of(), RouteDiscovery.chartNodes(graph, "dock", Set.of(), List.of(), Map.of(), Set.of()).getFirst().notes());
+        assertEquals(List.of(), RouteDiscovery.chartNodes(graph, "dock", Set.of(), List.of(), Map.of(EVENT, manual), Set.of()).getFirst().notes());
+        var nodes = RouteDiscovery.chartNodes(graph, "dock", Set.of("ruins"), List.of(), Map.of(EVENT, valid), Set.of());
         assertEquals(List.of(new JourneyUi.Node("dock", "Dock", 200, 200, true,
                 List.of(new JourneyUi.ChartNote("Learned fact", "The beacon", "The beacon points north.")))), nodes);
-        assertFalse(RouteDiscovery.chartNodes(graph, "dock", Set.of(), List.of(HIDDEN), Map.of()).stream()
+        assertFalse(RouteDiscovery.chartNodes(graph, "dock", Set.of(), List.of(HIDDEN), Map.of(), Set.of()).stream()
                 .filter(node -> node.id().equals("ruins")).findFirst().orElseThrow().visited());
-        assertTrue(RouteDiscovery.chartNodes(graph, "dock", Set.of("ruins"), List.of(HIDDEN), Map.of()).stream()
+        assertTrue(RouteDiscovery.chartNodes(graph, "dock", Set.of("ruins"), List.of(HIDDEN), Map.of(), Set.of()).stream()
                 .filter(node -> node.id().equals("ruins")).findFirst().orElseThrow().visited());
         var view = JourneyUi.View.chart(new JourneyUi.Chart(UUID.randomUUID(), "Wayfarer", "dock", "",
                 nodes, List.of(), List.of(), List.of(), List.of(), List.of(), "", false, false), true);
@@ -83,6 +83,29 @@ final class RouteDiscoveryTest {
         for (String secret : List.of(EVENT, BOOK, "Wrong book", "Secret ruins", "Hidden island secret.")) {
             assertFalse(view.data().contains(secret));
         }
+    }
+
+    @Test
+    void bookClueHidesAnIslandAndBothRouteDirectionsUntilItsBookIsOpened() {
+        var dock = new JourneyConfig.Destination("dock", "Dock", "minecraft:overworld", "landing", 1);
+        var ruins = new JourneyConfig.Destination("ruins", "Secret ruins", "journey:ruins", "ruins_dock", 1);
+        var out = new JourneyConfig.Route("out", "dock", "ruins", Map.of(), null);
+        var back = new JourneyConfig.Route("back", "ruins", "dock", Map.of(), null);
+        var graph = new JourneyConfig(Map.of("dock", dock, "ruins", ruins), List.of(out, back, HIDDEN), List.of(), null,
+                true, false, false, Map.of(BOOK, "ruins", "journey:alternate", "ruins"));
+        var openedUnrelated = Set.of(new BookClueProgress.Opening("journey:other", "ruins"),
+                new BookClueProgress.Opening(BOOK, "another_island"));
+        var openedChart = Set.of(new BookClueProgress.Opening(BOOK, "ruins"));
+        var legacyEvent = execution(OPENED, BOOK, EventOccurrencePolicy.ONCE, PlayState.DeliverySource.SYSTEM, SAILOR);
+        var before = RouteDiscovery.knownRoutes(graph, Map.of(EVENT, legacyEvent), openedUnrelated);
+        assertEquals(List.of(), before);
+        var nodes = RouteDiscovery.chartNodes(graph, "dock", Set.of(), before, Map.of(), openedUnrelated);
+        assertEquals(List.of("dock"), nodes.stream().map(JourneyUi.Node::id).toList());
+        assertEquals(List.of(out, back), RouteDiscovery.knownRoutes(graph, Map.of(), openedChart));
+        assertEquals(List.of(out, back, HIDDEN), RouteDiscovery.knownRoutes(graph, Map.of(EVENT, legacyEvent),
+                Set.of(new BookClueProgress.Opening("journey:alternate", "ruins"))));
+        assertTrue(RouteDiscovery.chartNodes(graph, "dock", Set.of(), List.of(), Map.of(), openedChart).stream()
+                .anyMatch(node -> node.id().equals("ruins")));
     }
 
     private static EventExecution execution(String type, String book, EventOccurrencePolicy policy,

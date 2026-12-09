@@ -64,8 +64,10 @@ final class JourneyChartScreen extends Screen {
         int detailsLeft = panelLeft + (compact ? 0 : chartWidth);
         int detailsWidth = compact ? panelWidth : panelWidth - chartWidth;
 
-        button("Notes", width / 2 - 30, panelTop() + (header - 20) / 2, 60,
-                () -> { if (!pending) client.setScreen(new JourneyNotesScreen(this, state.nodes())); }).active = !pending;
+        if (hasNotes()) {
+            button("Notes", width / 2 - 30, panelTop() + (header - 20) / 2, 60,
+                    () -> { if (!pending) client.setScreen(new JourneyNotesScreen(this, state.nodes())); }).active = !pending;
+        }
         if (compact) {
             button("Chart", panelLeft + 8, bodyTop + 4, 62, () -> { chartTab = true; clearAndInit(); });
             button("Passage", panelLeft + 74, bodyTop + 4, 72, () -> { chartTab = false; clearAndInit(); });
@@ -183,7 +185,7 @@ final class JourneyChartScreen extends Screen {
         int titleY = top + (compact() ? 12 : 17);
         context.drawTextWithShadow(textRenderer, title, left + 16, titleY, PAPER);
         String ship = state.vessel() + (state.dock().isBlank() ? "" : " - " + nodeLabel(state.dock()));
-        String dockLabel = textRenderer.trimToWidth(ship, Math.max(1, panelWidth / 2 - 54));
+        String dockLabel = textRenderer.trimToWidth(ship, Math.max(1, hasNotes() ? panelWidth / 2 - 54 : panelWidth / 3));
         context.drawTextWithShadow(textRenderer, dockLabel, left + panelWidth - 16 - textRenderer.getWidth(dockLabel), titleY, MUTED);
         context.fill(left, top + header - 1, left + panelWidth, top + header, 0xff34474a);
 
@@ -426,6 +428,7 @@ final class JourneyChartScreen extends Screen {
     }
 
     private boolean compact() { return width < 720; }
+    private boolean hasNotes() { return state.nodes().stream().anyMatch(node -> !node.notes().isEmpty()); }
     private int headerHeight() { return compact() ? 34 : 52; }
     private int panelTop() { return compact() ? 8 : Math.max(18, (height - 620) / 2); }
     private int bodyHeight(int bodyTop) { return Math.max(120, Math.min(compact() ? 610 : 520, height - bodyTop - 14)); }

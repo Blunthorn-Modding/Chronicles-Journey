@@ -8,6 +8,8 @@ import io.github.chronicle.core.areas.AreaBounds;
 import io.github.chronicle.core.authoring.AuthoringSite;
 import io.github.chronicle.core.authoring.BlockPosition;
 import io.github.chronicle.core.books.BookConfig;
+import io.github.chronicle.core.books.BookCatalog;
+import io.github.chronicle.core.books.BookDefinition;
 import java.nio.ByteBuffer;
 import java.nio.charset.CharacterCodingException;
 import java.nio.charset.StandardCharsets;
@@ -21,7 +23,8 @@ import java.util.Set;
 
 /** Authored expedition definitions. Live vessel state belongs to the transfer journal. */
 record JourneyConfig(Map<String, Destination> destinations, List<Route> routes, List<Component> requiredComponents,
-                     Vessel vessel, boolean allowAshore, boolean crewCanDepart, boolean shipRespawns) {
+                     Vessel vessel, boolean allowAshore, boolean crewCanDepart, boolean shipRespawns,
+                     Map<String, String> bookClues) {
     static final int MAX_BYTES = 128 * 1024;
     /** Reserved route-cost selector for ordinary consumable food. */
     static final String FOOD_POOL = "#c:foods";
@@ -36,6 +39,12 @@ record JourneyConfig(Map<String, Destination> destinations, List<Route> routes, 
         destinations = Collections.unmodifiableMap(new LinkedHashMap<>(destinations));
         routes = List.copyOf(routes);
         requiredComponents = List.copyOf(requiredComponents);
+        bookClues = Collections.unmodifiableMap(new LinkedHashMap<>(bookClues));
+    }
+
+    JourneyConfig(Map<String, Destination> destinations, List<Route> routes, List<Component> requiredComponents,
+                  Vessel vessel, boolean allowAshore, boolean crewCanDepart, boolean shipRespawns) {
+        this(destinations, routes, requiredComponents, vessel, allowAshore, crewCanDepart, shipRespawns, Map.of());
     }
 
     JourneyConfig(Map<String, Destination> destinations, List<Route> routes, List<Component> requiredComponents, Vessel vessel) {
@@ -123,13 +132,14 @@ record JourneyConfig(Map<String, Destination> destinations, List<Route> routes, 
         try { text = StandardCharsets.UTF_8.newDecoder().decode(ByteBuffer.wrap(bytes)).toString(); }
         catch (CharacterCodingException badEncoding) { throw new IllegalArgumentException("Journey configuration must be UTF-8.", badEncoding); }
         JsonObject json = BookConfig.strictObject(text);
-        int schema = (int) integer(json.get("schema"), "schema", 1, 9);
+        int schema = (int) integer(json.get("schema"), "schema", 1, 10);
         boolean editor = schema >= 5;
         JsonObject root = switch (schema) {
             case 1 -> object(json, "configuration", "schema", "destinations", "routes");
             case 4 -> object(json, "configuration", "schema", "destinations", "routes", "requiredComponents", "vessel");
             case 5, 6, 7 -> object(json, "configuration", "schema", "destinations", "routes", "requiredComponents", "vessel", "allowAshore", "crewCanDepart");
             case 8, 9 -> object(json, "configuration", "schema", "destinations", "routes", "requiredComponents", "vessel", "allowAshore", "crewCanDepart", "shipRespawns");
+            case 10 -> object(json, "configuration", "schema", "destinations", "routes", "requiredComponents", "vessel", "allowAshore", "crewCanDepart", "shipRespawns", "bookClues");
             default -> object(json, "configuration", "schema", "destinations", "routes", "requiredComponents");
         };
 
@@ -168,12 +178,29 @@ record JourneyConfig(Map<String, Destination> destinations, List<Route> routes, 
         }
         Vessel vessel = schema == 4 ? vessel(root.get("vessel"), destinations, schema) : editor ? nullableVessel(root.get("vessel"), destinations, schema) : null;
         return new JourneyConfig(destinations, routes, schema == 1 ? List.of() : components(root, schema), vessel,
-                editor ? bool(root, "allowAshore") : true, editor && bool(root, "crewCanDepart"), schema >= 8 && bool(root, "shipRespawns"));
+                editor ? bool(root, "allowAshore") : true, editor && bool(root, "crewCanDepart"), schema >= 8 && bool(root, "shipRespawns"),
+                schema >= 10 ? bookClues(root, destinations, vessel) : Map.of());
+    }
+
+    private static Map<String, String> bookClues(JsonObject root, Map<String, Destination> destinations, Vessel vessel) {
+        var clues = new LinkedHashMap<String, String>();
+        for (JsonElement entry : array(root, "bookClues", BookCatalog.MAX_BOOKS)) {
+            var row = object(entry, "book clue", "book", "destination");
+            String book = string(row, "book", BookDefinition.MAX_ID);
+            if (!BookClueProgress.validBookId(book)) throw new IllegalArgumentException("Book clue must use a namespaced book ID.");
+            String destination = siteId(row, "destination");
+            if (!destinations.containsKey(destination)) throw new IllegalArgumentException("Choose a configured island for " + book + ".");
+            if (vessel != null && vessel.initialDestination().equals(destination)) {
+                throw new IllegalArgumentException("The initial dock must be visible from the start.");
+            }
+            if (clues.putIfAbsent(book, destination) != null) throw new IllegalArgumentException("Repeated Journey book clue: " + book);
+        }
+        return clues;
     }
 
     byte[] encode() {
         var root = new JsonObject();
-        root.addProperty("schema", 9);
+        root.addProperty("schema", 10);
         var destinationsJson = new JsonArray();
         for (Destination destination : destinations.values()) {
             var row = new JsonObject();
@@ -221,6 +248,14 @@ record JourneyConfig(Map<String, Destination> destinations, List<Route> routes, 
         root.add("requiredComponents", componentsJson);
         root.add("vessel", vessel == null ? JsonNull.INSTANCE : encodeVessel(vessel));
         root.addProperty("allowAshore", allowAshore); root.addProperty("crewCanDepart", crewCanDepart); root.addProperty("shipRespawns", shipRespawns);
+        var clues = new JsonArray();
+        bookClues.forEach((book, island) -> {
+            var row = new JsonObject();
+            row.addProperty("book", book);
+            row.addProperty("destination", island);
+            clues.add(row);
+        });
+        root.add("bookClues", clues);
         byte[] encoded = root.toString().getBytes(StandardCharsets.UTF_8);
         if (encoded.length > MAX_BYTES) throw new IllegalStateException("Journey configuration exceeds 131,072 bytes.");
         return encoded;

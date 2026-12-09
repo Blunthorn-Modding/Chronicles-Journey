@@ -90,7 +90,7 @@ final class VesselSites {
         var registered = new JourneyConfig.Vessel(vessel.name(), vessel.initialDestination(), vessel.region(), vessel.regionRevision(),
                 vessel.stores(), chests, points);
         var result = new JourneyConfig(draft.destinations(), draft.routes(), components, registered,
-                draft.allowAshore(), draft.crewCanDepart(), draft.shipRespawns());
+                draft.allowAshore(), draft.crewCanDepart(), draft.shipRespawns(), draft.bookClues());
         storeCells(sites, registered, bounds);
         return result;
     }

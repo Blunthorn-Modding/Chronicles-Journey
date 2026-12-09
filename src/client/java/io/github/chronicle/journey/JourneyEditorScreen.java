@@ -7,6 +7,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.function.Consumer;
 import java.util.function.IntConsumer;
 import java.util.function.IntFunction;
@@ -34,6 +35,8 @@ final class JourneyEditorScreen extends Screen {
     private int destination, route, cost, component, vesselEntry, rulesEntry, sidebarOffset;
     private int costOffset, discoveryOffset;
     private int noteIndex, noteOffset;
+    private int clueBook;
+    private List<JourneyUi.LoreBook> clueBooks = List.of();
     private boolean islandNotes;
     private RoutePane routePane = RoutePane.ROUTE;
     private boolean addingCost;
@@ -63,13 +66,27 @@ final class JourneyEditorScreen extends Screen {
     @Override protected void init() {
         fieldLabels.clear();
         scrollAreas.clear();
+        if (page == Page.CLUES) {
+            var books = new LinkedHashMap<String, JourneyUi.LoreBook>();
+            state.books().forEach(book -> books.put(book.id(), book));
+            draft.bookClues.keySet().forEach(id -> books.putIfAbsent(id, new JourneyUi.LoreBook(id, id, "")));
+            clueBooks = List.copyOf(books.values());
+            clueBook = clamp(clueBook, clueBooks.size());
+        }
         int panel = panelWidth(), left = panelLeft(), top = panelTop();
-        int tab = panel / Page.values().length;
-        for (int i = 0; i < Page.values().length; i++) {
-            Page value = Page.values()[i];
-            var tabButton = button(value.label, left + i * tab, top + 23, i == Page.values().length - 1 ? panel - i * tab : tab - 2,
+        var pages = Page.values();
+        int tabSpace = panel - (pages.length - 1) * 2;
+        int minimumTabs = 0;
+        for (Page value : pages) minimumTabs += textRenderer.getWidth(value.label) + 8;
+        int sparePerTab = (tabSpace - minimumTabs) / pages.length;
+        int tabX = left;
+        for (int i = 0; i < pages.length; i++) {
+            Page value = pages[i];
+            int tabWidth = i == pages.length - 1 ? left + panel - tabX : textRenderer.getWidth(value.label) + 8 + sparePerTab;
+            var tabButton = button(value.label, tabX, top + 23, tabWidth,
                     () -> { page = value; sidebarOffset = 0; clearAndInit(); }, true);
             if (value == page) markSelected(tabButton);
+            tabX += tabWidth + 2;
         }
         int bodyTop = top + 45;
         int sidebar = sidebarWidth();
@@ -78,6 +95,7 @@ final class JourneyEditorScreen extends Screen {
         addSidebar(left, bodyTop, sidebar, contentHeight());
         switch (page) {
             case ISLANDS -> islands(detailsLeft, bodyTop, detailsWidth);
+            case CLUES -> clues(detailsLeft, bodyTop, detailsWidth);
             case ROUTES -> routes(detailsLeft, bodyTop, detailsWidth);
             case VESSEL -> vessel(detailsLeft, bodyTop, detailsWidth);
             case RULES -> rules(detailsLeft, bodyTop, detailsWidth);
@@ -103,7 +121,11 @@ final class JourneyEditorScreen extends Screen {
         int listHeight = height - (rowsTop - y);
         addList(x, rowsTop, width, listHeight, entries, sidebarOffset, sidebarSelected(), true,
                 this::selectSidebarEntry, value -> sidebarOffset = value,
-                page == Page.ROUTES ? index -> routeDescription(draft.routes.get(index)) : null);
+                switch (page) {
+                    case ROUTES -> index -> routeDescription(draft.routes.get(index));
+                    case CLUES -> index -> bookLabel(clueBooks.get(index)) + "\n" + clueBooks.get(index).id();
+                    default -> null;
+                });
     }
 
     private int rows(int height, int entries) {
@@ -144,6 +166,7 @@ final class JourneyEditorScreen extends Screen {
     private List<String> sidebarEntries() {
         return switch (page) {
             case ISLANDS -> draft.destinations.stream().map(island -> island.label.isBlank() ? island.id : island.label).toList();
+            case CLUES -> clueBooks.stream().map(book -> (draft.bookClues.containsKey(book.id()) ? "✓ " : "") + book.title()).toList();
             case ROUTES -> draft.routes.stream().map(path -> {
                 String destinationLabel = islandLabel(path.to);
                 boolean shared = draft.routes.stream().anyMatch(other -> other != path && other.to.equals(path.to));
@@ -158,6 +181,7 @@ final class JourneyEditorScreen extends Screen {
     private String sidebarAddLabel() {
         return switch (page) {
             case ISLANDS -> "Add island";
+            case CLUES -> "Find book";
             case ROUTES -> "Add route";
             case READINESS -> "Add component";
             case VESSEL -> draft.vessel == null ? "Register vessel" : "Add supply chest";
@@ -166,6 +190,7 @@ final class JourneyEditorScreen extends Screen {
     }
 
     private boolean canAddSidebarEntry() {
+        if (page == Page.CLUES) return !clueBooks.isEmpty();
         if (page == Page.ROUTES) return draft.destinations.size() >= 2;
         if (page == Page.VESSEL && draft.vessel != null) {
             return draft.vessel.stores.size() + draft.vessel.chests.size() < JourneyConfig.Vessel.MAX_STORES;
@@ -179,6 +204,7 @@ final class JourneyEditorScreen extends Screen {
                 draft.destinations.add(new Island(nextId("island", draft.destinations.stream().map(island -> island.id).toList()),
                         "New island", "minecraft:overworld", "", 0, 500, 500));
                 destination = draft.destinations.size() - 1;
+                islandNotes = false;
             }
             case ROUTES -> {
                 if (draft.destinations.size() < 2) { notice = "Add two islands before adding a route."; return; }
@@ -187,6 +213,14 @@ final class JourneyEditorScreen extends Screen {
                 selectRoute(draft.routes.size() - 1);
                 routePane = RoutePane.ROUTE;
                 sidebarOffset = route;
+            }
+            case CLUES -> {
+                var choices = clueBooks.stream().map(book -> new PickerChoice<>(book, bookLabel(book), book.id())).toList();
+                client.setScreen(new ChoicePicker<>("Find a lore book", "Filter by title, author or ID", choices, book -> {
+                    clueBook = clueBooks.indexOf(book);
+                    sidebarOffset = clueBook;
+                }));
+                return;
             }
             case READINESS -> { draft.components.add(new Component("New component")); component = draft.components.size() - 1; }
             case VESSEL -> {
@@ -207,7 +241,9 @@ final class JourneyEditorScreen extends Screen {
                 destination = selected;
                 noteIndex = 0;
                 noteOffset = 0;
+                if (selectedIsland().notes.isEmpty()) islandNotes = false;
             }
+            case CLUES -> clueBook = selected;
             case ROUTES -> selectRoute(selected);
             case VESSEL -> vesselEntry = selected;
             case RULES -> rulesEntry = selected;
@@ -233,6 +269,7 @@ final class JourneyEditorScreen extends Screen {
     private int sidebarSelected() {
         return switch (page) {
             case ISLANDS -> destination;
+            case CLUES -> clueBook;
             case ROUTES -> route;
             case VESSEL -> vesselEntry;
             case RULES -> rulesEntry;
@@ -265,8 +302,12 @@ final class JourneyEditorScreen extends Screen {
         button("Landing Point: " + pointLabel(island.point), x + half + 4, y + 27, width - half - 4, () -> choosePoint(island), editable());
         input(x, y + 54, half, "Chart X", Integer.toString(island.x), value -> island.x = coordinate(value, island.x));
         input(x + half + 4, y + 54, half - 4, "Chart Y", Integer.toString(island.y), value -> island.y = coordinate(value, island.y));
-        button("Notes", x, y + 81, half, () -> { islandNotes = true; clearAndInit(); }).active = !pending;
-        button("Delete island", x + half + 4, y + 81, width - half - 4, this::deleteIsland, editable());
+        if (island.notes.isEmpty()) {
+            button("Delete island", x, y + 81, width, this::deleteIsland, editable());
+        } else {
+            button("Notes", x, y + 81, half, () -> { islandNotes = true; clearAndInit(); }).active = !pending;
+            button("Delete island", x + half + 4, y + 81, width - half - 4, this::deleteIsland, editable());
+        }
         mapHint = "Click the chart to place " + island.label + ".";
     }
 
@@ -277,23 +318,12 @@ final class JourneyEditorScreen extends Screen {
         int body = y + 24;
         button("Island details", x, y, listWidth, () -> { islandNotes = false; clearAndInit(); }).active = !pending;
         fieldLabels.add(new FieldLabel(islandLabel(island.id), right, y + 5, detailWidth));
-        if (island.notes.size() < JourneyConfig.MAX_DESTINATION_NOTES) {
-            button("Add note", x, body, listWidth, () -> {
-                island.notes.add(new NoteDraft(JourneyConfig.NoteKind.HISTORICAL_RECORD, "", "", null));
-                noteIndex = island.notes.size() - 1;
-                noteOffset = noteIndex;
-                clearAndInit();
-            });
-        }
         noteIndex = clamp(noteIndex, island.notes.size());
-        addList(x, body + 22, listWidth, footerY() - body - 27,
+        addList(x, body, listWidth, footerY() - body - 5,
                 island.notes.stream().map(note -> note.title.isBlank() ? "Untitled note" : note.title).toList(),
                 noteOffset, noteIndex, true, index -> noteIndex = index, offset -> noteOffset = offset,
                 index -> island.notes.get(index).title);
-        if (island.notes.isEmpty()) {
-            fieldLabels.add(new FieldLabel("Add a note and choose the book clue that reveals it.", right, body + 5, detailWidth, true));
-            return;
-        }
+        if (island.notes.isEmpty()) return;
         NoteDraft note = island.notes.get(noteIndex);
         input(right, body, detailWidth, "Title", note.title, JourneyConfig.MAX_NOTE_TITLE, value -> note.title = value);
         button(note.kind.label, right, body + 27, detailWidth, () -> {
@@ -319,8 +349,40 @@ final class JourneyEditorScreen extends Screen {
         }
         button("Delete note", right, deleteY, detailWidth, () -> {
             island.notes.remove(noteIndex);
+            if (island.notes.isEmpty()) islandNotes = false;
             clearAndInit();
         });
+    }
+
+    private void clues(int x, int y, int width) {
+        if (clueBooks.isEmpty()) {
+            fieldLabels.add(new FieldLabel("Create a lore book in Core’s Books & Lore first.", x, y + 5, width, true));
+            return;
+        }
+        var book = clueBooks.get(clueBook);
+        String island = draft.bookClues.get(book.id());
+        fieldLabels.add(new FieldLabel(bookLabel(book), x, y + 5, width));
+        fieldLabels.add(new FieldLabel(island == null ? "Choose the island this book will reveal." : "Reveals " + islandLabel(island),
+                x, y + 22, width, true));
+        var choices = draft.destinations.stream()
+                .filter(destination -> draft.vessel == null || !destination.id.equals(draft.vessel.initial))
+                .map(destination -> new PickerChoice<>(destination.id, islandLabel(destination.id), destination.id)).toList();
+        boolean available = state.books().contains(book);
+        button(island == null ? "Mark as clue" : "Change island", x, y + 49, width, () -> {
+            client.setScreen(new ChoicePicker<>("Choose the island to reveal", "Filter by island name or ID", choices,
+                    id -> draft.bookClues.put(book.id(), id)));
+        }, !choices.isEmpty() && available);
+        if (island != null) {
+            button("Remove clue", x, y + 71, width, () -> { draft.bookClues.remove(book.id()); clearAndInit(); });
+        }
+        String hint = !available ? "This book is missing from Books & Lore."
+                : choices.isEmpty() ? "Add an island other than the initial dock first."
+                : "The crew discovers the island by opening this book in play.";
+        fieldLabels.add(new FieldLabel(hint, x, y + 101, width, true));
+    }
+
+    private static String bookLabel(JourneyUi.LoreBook book) {
+        return book.author().isBlank() ? book.title() : book.title() + " by " + book.author();
     }
 
     private String mapHint = "";
@@ -439,7 +501,7 @@ final class JourneyEditorScreen extends Screen {
     }
 
     private void discoveryList(Route value, int x, int y, int width, int height) {
-        var always = button("Always visible", x, y, width, () -> {
+        var always = button("No extra clue", x, y, width, () -> {
             value.event = "";
             value.book = "";
             clearAndInit();
@@ -464,11 +526,7 @@ final class JourneyEditorScreen extends Screen {
 
     private void discoveryDetails(Route value, int x, int y, int width) {
         if (value.event.isBlank()) {
-            fieldLabels.add(new FieldLabel("Visible from the start", x, y + 5, width, true));
-            String help = state.discoveryChoices().isEmpty()
-                    ? "Create an enabled, once-per-campaign Book found or Book opened Event in Core."
-                    : "Choose an Event to reveal the passage when that Event completes.";
-            fieldLabels.add(new FieldLabel(help, x, y + 29, width, true));
+            fieldLabels.add(new FieldLabel("Visible when both islands are known.", x, y + 5, width, true));
             return;
         }
         var choice = state.discoveryChoices().stream()
@@ -600,7 +658,21 @@ final class JourneyEditorScreen extends Screen {
         return choices.get((choices.indexOf(current) + 1) % choices.size());
     }
     private String firstIsland() { return draft.destinations.isEmpty() ? "" : draft.destinations.get(0).id; }
-    private void deleteIsland() { Island value=selectedIsland(); if(value==null)return; long connected=draft.routes.stream().filter(path->path.from.equals(value.id)||path.to.equals(value.id)).count(); if(connected>0){notice="Remove the "+connected+" connected route"+(connected==1?"":"s")+" before deleting this island.";clearAndInit();return;} if(draft.vessel!=null&&draft.vessel.initial.equals(value.id)){notice="Choose another initial vessel dock before deleting this island.";clearAndInit();return;}draft.destinations.remove(destination);destination=clamp(destination,draft.destinations.size());clearAndInit(); }
+    private void deleteIsland() {
+        Island value = selectedIsland();
+        if (value == null) return;
+        long connected = draft.routes.stream().filter(path -> path.from.equals(value.id) || path.to.equals(value.id)).count();
+        if (connected > 0) {
+            notice = "Remove the " + connected + " connected route" + (connected == 1 ? "" : "s") + " before deleting this island.";
+        } else if (draft.vessel != null && draft.vessel.initial.equals(value.id)) {
+            notice = "Choose another initial vessel dock before deleting this island.";
+        } else {
+            draft.bookClues.values().removeIf(island -> island.equals(value.id));
+            draft.destinations.remove(destination);
+            destination = clamp(destination, draft.destinations.size());
+        }
+        clearAndInit();
+    }
     private void renameIsland(Island island, String next) {
         String previous = island.id;
         if (previous.equals(next)) return;
@@ -618,6 +690,7 @@ final class JourneyEditorScreen extends Screen {
             if (path.to.equals(previous)) path.to = next;
         }
         if (draft.vessel != null && previous.equals(draft.vessel.initial)) draft.vessel.initial = next;
+        draft.bookClues.replaceAll((book, islandId) -> islandId.equals(previous) ? next : islandId);
         notice = "";
     }
     private static String nextId(String prefix,List<String> existing) { int index=1;while(existing.contains(prefix+"_"+index))index++;return prefix+"_"+index; }
@@ -841,11 +914,12 @@ final class JourneyEditorScreen extends Screen {
         final String label;
         RoutePane(String label) { this.label = label; }
     }
-    private enum Page { ISLANDS("Islands"), ROUTES("Routes"), VESSEL("Vessel"), RULES("Rules"), READINESS("Readiness"); final String label; Page(String label) { this.label = label; } static Page of(String label) { for (Page page : values()) if (page.label.equals(label)) return page; return null; } }
+    private enum Page { ISLANDS("Islands"), ROUTES("Routes"), CLUES("Clues"), VESSEL("Vessel"), RULES("Rules"), READINESS("Readiness"); final String label; Page(String label) { this.label = label; } static Page of(String label) { for (Page page : values()) if (page.label.equals(label)) return page; return null; } }
     private static final class Draft {
         final List<Island> destinations = new ArrayList<>();
         final List<Route> routes = new ArrayList<>();
         final List<Component> components = new ArrayList<>();
+        final Map<String, String> bookClues = new LinkedHashMap<>();
         Vessel vessel;
         boolean allowAshore;
         boolean crewCanDepart;
@@ -900,6 +974,7 @@ final class JourneyEditorScreen extends Screen {
             draft.allowAshore = config.allowAshore();
             draft.crewCanDepart = config.crewCanDepart();
             draft.shipRespawns = config.shipRespawns();
+            draft.bookClues.putAll(config.bookClues());
             return draft;
         }
 
@@ -927,7 +1002,8 @@ final class JourneyEditorScreen extends Screen {
             }
             var registration = vessel == null ? null : new JourneyConfig.Vessel(vessel.name.trim(), vessel.initial.trim(), vessel.region,
                     vessel.regionRevision, vessel.stores.stream().map(Draft::position).toList(), vessel.chests, vessel.respawnPoints);
-            return new String(new JourneyConfig(islands, paths, required, registration, allowAshore, crewCanDepart, shipRespawns).encode(), StandardCharsets.UTF_8);
+            return new String(new JourneyConfig(islands, paths, required, registration, allowAshore, crewCanDepart, shipRespawns,
+                    bookClues).encode(), StandardCharsets.UTF_8);
         }
 
         private static BlockPosition position(Position position) {
