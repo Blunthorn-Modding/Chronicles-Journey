@@ -219,6 +219,21 @@ A destroyed critical component can prevent departure even if the remaining hull 
 - Events can affect resource calculations or route availability when specifically authored as part of campaign content.
 - **Do not force a rescue, guaranteed spare parts, or an unwinnable cutscene reversal.** Failure is allowed.
 
+### 6.4 Route danger
+
+The organizer sets danger for each directed route. Danger sets the chance that a passage has an incident and the kinds of incidents it can draw. Roll at commitment and save the outcome for recovery. The crew can review the danger before the roll. Each later crossing rolls again. The exact coal and food quote is independent of incident damage or losses.
+
+| Chart label | Starting chance per crossing | Incident examples |
+|---|---:|---|
+| Low | 5% | Thunderstorm with a lightning strike on the ship |
+| Medium | 15% | Stronger storm, repeated strikes, or localized fire damage |
+| High | 35% | Severe storm with visible windblown debris that explodes on impact and damages the ship |
+| Unknown | Hidden | Uses the organizer's configured chance and incident pool |
+
+These are provisional, editable rates. The organizer sees the chance and allowed incidents in the route editor. The crew sees the danger label on the chart and at departure review. Unknown describes what the crew knows. The server still uses a configured severity and chance and keeps both private for that route. Existing routes retain their current behavior until the organizer configures danger.
+
+Start with lightning and storm cues. Prove real ship damage, persistent repairs and safe arrival before adding severe storms with custom flying debris. Keep an attacking ship with pillagers and cannon fire as an encounter prototype after the storm path is working. It needs its own decisions about placement, combat, and when the encounter ends.
+
 ---
 
 ## 7. Physical resources, exact travel costs and supply management
@@ -305,7 +320,7 @@ The destination can be chosen through player discussion and an in-game action, w
 - If an optional island is never discovered, that island may never be visited.
 - Do not silently spawn its quest, secret, reward or revelation on another island just to force content delivery.
 - Do not require the group to visit every prepared map to make an “approved” playthrough.
-- The intended final destination can be missed or become unreachable. That can be a valid ending.
+- Author at least one route from the starting dock to the intended final destination using only islands and passages available without clues. Clues can reveal shorter routes, resupply islands and other advantages. Crew choices, shortages and damage can still leave the expedition unable to finish.
 
 ---
 
@@ -338,7 +353,7 @@ The latter three are **world information** and may be partial, outdated or incor
 
 A GM/organizer still needs normal preparation, testing, configuration, debugging and event controls, as well as the ability to trigger world incidents. **However, the normal campaign information-delivery flow must not rely on manual GM reveals or invisible GM unlocks.** A prepared island may simply remain undiscovered. Do not implement an automatic clue-reassignment/failsafe reveal mechanism.
 
-An emergency administrative correction to repair a bug is not a narrative discovery mechanic; keep it clearly separate from normal player-facing play. Core also offers optional **Keep placed until found** book maintenance, including relocation among chests on the same loot table. Do not enable that maintenance for location-specific Journey clues when it would move a missed discovery to another island; preserve the existing feature for other scenarios.
+Place each Journey clue at its authored source as a one-time discovery opportunity. Skip Core's **Keep placed until found** and recurring loot distribution for those books. A missed clue stays at its original source if still present, so the crew gains it only if they actually go there and find it. A lost clue stays lost. Journeys can reach the finale with zero clues. Emergency administrative corrections address bugs outside the narrative discovery flow.
 
 ---
 
@@ -503,6 +518,8 @@ These are functional acceptance scenarios, **not** a prescribed milestone or imp
 12. **Known Multiworld issues contained:** A restart does not cause Journey to forget its configured landing position; intended difficulty behavior is tested/documented honestly, including any unresolved upstream limitation.
 13. **Failure is real:** With no valid route/resources or an irreparable critical component, the crew cannot depart. The system does not generate free resources or a rescue.
 14. **Future setting is viable:** A later campaign can configure a conventional sailing ship and different maps without rewriting Chronicle Core's transferable-structure, resource or component mechanics.
+15. **Optional discoveries help the crew:** Starting with no discoveries, the crew can follow an authored baseline path to the finale. Skipping a clue leaves its shortcuts and resupply islands hidden. Finding that clue at its original source opens the corresponding options.
+16. **Danger follows the route:** Controlled rolls exercise a quiet crossing and each configured incident pool. Unknown hides the underlying setting from crew. Recovery retains the same outcome, and applied ship damage remains until repaired.
 
 ---
 
@@ -517,6 +534,7 @@ The following values and policies have **not** been finalized. They should be se
 - Which block entities, passengers and modded vehicle data can be transferred reliably in the installed modpack.
 - The precise rule for selecting/authorizing a destination (captain, shared confirmation, etc.).
 - Whether route costs are fixed per edge or affected by *explicitly visible* conditions, such as a known storm detour.
+- Route danger rates, the damage limits of individual storms and whether the pirate encounter fits the first campaign.
 - Difficulty/gamerule behavior that can be reliably applied to worlds managed by the pinned version of Multiworld.
 - Starting destination, final destination, mystery, route graph and the number of prepared world maps.
 - Specific defeat/death rules and how the GM narrates a failed expedition.

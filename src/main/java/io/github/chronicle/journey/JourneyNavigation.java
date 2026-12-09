@@ -164,7 +164,8 @@ final class JourneyNavigation {
             var executions = Journey.executions(server);
             var opened = Journey.openedClues(server);
             var routes = RouteDiscovery.knownRoutes(config, executions, opened);
-            var edges = routes.stream().map(route -> new JourneyUi.Edge(route.id(), route.from(), route.to(), route.distance())).toList();
+            var edges = routes.stream().map(route -> new JourneyUi.Edge(route.id(), route.from(), route.to(), route.distance(),
+                    route.danger() == null ? "" : route.danger().chartLabel())).toList();
             var nodes = RouteDiscovery.chartNodes(config, dock.destination(), dock.visited(), routes, executions, opened);
             var route = routes.stream().filter(candidate -> candidate.id().equals(chart.selected)).findFirst().orElseGet(() ->
                     routes.stream().filter(candidate -> candidate.from().equals(dock.destination())).findFirst().orElse(null));

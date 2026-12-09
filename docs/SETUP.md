@@ -15,6 +15,8 @@ Create each landing Point in Chronicle's Locations editor. Use **Regions** to ma
 
 The left lists support scrolling. Use Core Locations and Regions to mark any new ship fixtures where the ship is currently docked.
 
+In **Routes → Route**, cycle **Danger** through Off, Low, Medium and High. The presets start at 5%, 15% and 35%. Set **Incident chance (%)** to any whole number from 0 to 100. Choose **Crew: Unknown** to hide the tier from the crew. Each direction has its own setting. The navigation table includes the danger label in the passage and confirmation views.
+
 **Coal fuel** defaults to a rate per route distance unit. **Food** defaults to **Distance × crew**. Each unit entered as **Items** is worth 6 saturation points, the value of one bread. At a rate of 1 and a distance of 5, one traveler needs 30 saturation points and two need 60. The stores can cover that with any mix of plain consumables in Fabric's `#c:foods` tag that supply positive saturation. The table shows both the saturation total and the whole items that will be spent. Cooked beef is worth 12.8 points each, so three pieces cover a 30-point trip.
 
 For exact item costs, **Stacks** uses that item's own stack size. For pooled food, a stack is 64 bread-equivalent units. Map coordinates position the markers. Enter each passage's distance independently.
@@ -25,27 +27,29 @@ Place a vanilla cartography table inside the registered vessel. Enrolled crew ca
 
 The ship's visit history follows stable island IDs and updates when a crossing completes. Reusing an ID carries forward its visit status. Older journals recover the docks recorded in their saved leg. Use a new island ID when replacing an island with a different destination.
 
+An enabled route rolls once when the crossing commits. Journey saves the result through recovery and keeps the supply charge from the review. The early storm effects use local rain particles, thunder and a message for the traveling crew at arrival. They leave the ship's blocks and inventories intact. The server console's `chronicle journey transfer status` shows the saved outcome. The effects play on completion and may be skipped if the server stops immediately after saving completion.
+
 Opening a singleplayer save to LAN or through e4mc lets both players preview passages on Minecraft's integrated server. Confirmed crossings use Journey's [dedicated-server passenger transfer pilot](#passenger-transfer-pilot). The pilot saves the destination, passenger positions and source retirement as separate recovery checkpoints. Launch a standard Fabric server with Java 21 and pass `-Dchronicle.journey.enablePassengerTransfer=true` before `-jar`. The process can run on the same PC as the host's game, and both players join it from Multiplayer. Multiworld and iCommon provide the additional destination worlds.
 
 The Host review pack contains `Journey Review Server\Start-Journey-Server.cmd`. It launches a separate copy of the demo save with the flag already set. Use Singleplayer for the preview copy and Multiplayer for the dedicated copy. Each keeps its own edits and journey progress.
 
 ## Configuration file reference
 
-The editor saves `world/chronicle/journey.json` in schema 11. Schemas 1 through 10 still load, including earlier Event-based routes and notes. Older readiness components require 100% of their recorded block types. Earlier charts get default marker positions and a route distance of 1 wherever those fields were absent. Schema 5 per-traveler bread and schema 5–6 distance × crew bread become pooled food at the same bread-equivalent quantity. To edit the file directly, stop the server. Replace the illustrative dimension keys, site IDs and revisions with those of your map.
+The editor saves `world/chronicle/journey.json` in schema 12. Schemas 1 through 11 still load, including earlier Event-based routes and notes. Earlier routes keep danger off until configured. Older readiness components require 100% of their recorded block types. Earlier charts get default marker positions and a route distance of 1 wherever those fields were absent. Schema 5 per-traveler bread and schema 5–6 distance × crew bread become pooled food at the same bread-equivalent quantity. To edit the file directly, stop the server. Replace the illustrative dimension keys, site IDs and revisions with those of your map.
 
 ```json
 {
-  "schema": 10,
+  "schema": 12,
   "destinations": [
     {"id":"sky_dock","label":"Sky Dock","dimension":"minecraft:overworld","landingPoint":"dock_landing","pointRevision":1,"x":200,"y":650,"notes":[]},
     {"id":"verdant_isles","label":"Verdant Isles","dimension":"journey:verdant_isles","landingPoint":"isles_landing","pointRevision":2,"x":750,"y":250,"notes":[]}
   ],
   "bookClues": [{"book":"journey:isles_chart","destination":"verdant_isles"}],
   "routes": [
-    {"id":"to_isles","from":"sky_dock","to":"verdant_isles","distance":3,"costs":[
+    {"id":"to_isles","from":"sky_dock","to":"verdant_isles","distance":3,"danger":{"level":"low","chance":5,"unknown":false},"costs":[
       {"item":"minecraft:coal","count":4,"unit":"items","basis":"distance"},
       {"item":"#c:foods","count":2,"unit":"items","basis":"distance_traveler"}]},
-    {"id":"to_dock","from":"verdant_isles","to":"sky_dock","distance":3,"costs":[
+    {"id":"to_dock","from":"verdant_isles","to":"sky_dock","distance":3,"danger":null,"costs":[
       {"item":"minecraft:coal","count":4,"unit":"items","basis":"distance"},
       {"item":"#c:foods","count":2,"unit":"items","basis":"distance_traveler"}]}
   ],
@@ -89,6 +93,8 @@ For a registered ship use `/chronicle journey boarding`, `/chronicle journey pas
 3. Give the crew a way to obtain a managed copy. An enrolled player opens the actual book from their hand during play. The island and any eligible passages appear on the shared chart the next time it opens or refreshes.
 
 The initial dock is visible from the start. Every other island assigned to a clue stays hidden until the crew opens one of its assigned books. The same book can reveal one island at a time. Discovery is saved for the book and island together in `world/chronicle/journey-clues.json`, so changing the assigned island requires opening the book again for that island.
+
+Place clues as one-time finds in the intended locations. Leave Core's **Keep placed until found** and recurring loot distribution off for Journey clues. To check the baseline campaign, start with an empty discovery history and follow at least one route from the starting dock to the finale without any clues. Use clues to reveal optional passages, supply islands and other advantages.
 
 ## Route discovery
 
@@ -141,7 +147,7 @@ Preparation records snapshots in `world/chronicle/journey-transfer.bin`. Treat t
 
 Put an issued Chronicle book in a direct slot of a single chest or barrel, or display it on a lectern inside the vessel Region. A crossing keeps its pages, slot, delivery identity and existing discovery history. If the book is a Journey clue, a crew member can open it from their hand during active play after arrival.
 
-Resolve unfinished deliveries and any **Keep placed until found** request for a book before carrying it. Move managed books out of packed items and double chests into one of the supported blocks. Keep Core loot chests outside both footprints. Route payment preserves managed books aboard.
+Resolve unfinished deliveries before carrying a book. For general lore that uses Core's **Keep placed until found**, resolve the placement request before carrying it. Set up Journey clues as one-time finds in their original locations. Move managed books out of packed items and double chests into one of the supported blocks. Keep Core loot chests outside both footprints. Route payment preserves managed books aboard.
 
 ## Unoccupied transfer pilot
 

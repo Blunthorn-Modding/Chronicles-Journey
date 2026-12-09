@@ -234,11 +234,12 @@ final class JourneyChartScreen extends Screen {
         String destination = route == null ? "Choose a passage" : nodeLabel(route.to());
         context.drawTextWithShadow(textRenderer, Text.literal(state.reviewing() ? "CONFIRM PASSAGE" : "PASSAGE"), x, y, 0xffcad1bf);
         context.drawTextWithShadow(textRenderer, Text.literal(textRenderer.trimToWidth(destination, detailWidth - 28)), x, y + 14, PAPER);
-        context.drawTextWithShadow(textRenderer, Text.literal("From " + nodeLabel(state.dock())), x, y + 25, MUTED);
-        if (route != null) {
-            String distance = "Distance " + route.distance();
-            context.drawTextWithShadow(textRenderer, Text.literal(distance), left + detailWidth - 14 - textRenderer.getWidth(distance), y + 25, MUTED);
-        }
+        String metadata = route == null ? "" : "Distance " + route.distance();
+        if (route != null && !route.danger().isEmpty()) metadata += " · " + route.danger() + " danger";
+        int metadataX = left + detailWidth - 14 - textRenderer.getWidth(metadata);
+        String origin = textRenderer.trimToWidth("From " + nodeLabel(state.dock()), Math.max(0, metadataX - x - 6));
+        context.drawTextWithShadow(textRenderer, Text.literal(origin), x, y + 25, MUTED);
+        context.drawTextWithShadow(textRenderer, Text.literal(metadata), metadataX, y + 25, MUTED);
         String notice = pending ? "Waiting for the campaign server..." : timedOut ? "No response. Refresh the table and review again." : state.notice();
         var noticeLines = textRenderer.wrapLines(Text.literal(notice), detailWidth - 28);
         for (int line = 0; line < Math.min(2, noticeLines.size()); line++) {

@@ -178,7 +178,7 @@ final class JourneyConfigTest {
         assertEquals(125, legacy.destinations().get("isles").y());
         assertTrue(legacy.allowAshore());
         assertTrue(!legacy.crewCanDepart());
-        assertTrue(new String(legacy.encode(), StandardCharsets.UTF_8).contains("\"schema\":11"));
+        assertTrue(new String(legacy.encode(), StandardCharsets.UTF_8).contains("\"schema\":12"));
         assertEquals(1, legacy.routes().getFirst().distance());
         assertEquals(JourneyConfig.Basis.FIXED, legacy.routes().getFirst().supplies().getFirst().basis());
     }
@@ -269,7 +269,8 @@ final class JourneyConfigTest {
         assertEquals(config, JourneyConfig.decode(config.encode()));
         assertThrows(IllegalArgumentException.class, () -> decode(withClue.replace("\"destination\":\"isles\"", "\"destination\":\"missing\"")));
         assertThrows(IllegalArgumentException.class, () -> decode(withClue.replace(note, note + "," + note)));
-        assertTrue(decode(base.replace(",\"bookClues\":[]", "").replace("\"schema\":11", "\"schema\":9")).bookClues().isEmpty());
+        assertTrue(decode(base.replace(",\"bookClues\":[]", "").replace(",\"danger\":null", "")
+                .replace("\"schema\":12", "\"schema\":9")).bookClues().isEmpty());
     }
 
     @Test

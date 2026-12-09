@@ -414,7 +414,8 @@ final class JourneyEditorScreen extends Screen {
                 input(x + half + 4, body, width - half - 4, "Distance", Integer.toString(value.distance), v -> value.distance = bounded(v, 1, 1000, value.distance));
                 button("From: " + islandLabel(value.from), x, body + 27, half, () -> { value.from = nextIsland(value.from, value.to); clearAndInit(); });
                 button("To: " + islandLabel(value.to), x + half + 4, body + 27, width - half - 4, () -> { value.to = nextIsland(value.to, value.from); clearAndInit(); });
-                button("Delete route", x, body + 51, width, () -> {
+                routeDanger(value, x, body + 49, half, width - half - 4);
+                button("Delete route", x + half + 4, body + 75, width - half - 4, () -> {
                     draft.routes.remove(route);
                     selectRoute(clamp(route, draft.routes.size()));
                     clearAndInit();
@@ -429,6 +430,29 @@ final class JourneyEditorScreen extends Screen {
                 discoveryDetails(value, right, body, rightWidth);
             }
         }
+    }
+
+    private void routeDanger(Route route, int x, int y, int left, int right) {
+        var danger = route.danger;
+        var level = danger == null ? null : danger.level();
+        var selector = button("Danger: " + (level == null ? "Off" : level.label), x, y + 6, left, () -> {
+            var next = level == null ? RouteDanger.Level.LOW : switch (level) {
+                case LOW -> RouteDanger.Level.MEDIUM;
+                case MEDIUM -> RouteDanger.Level.HIGH;
+                case HIGH -> null;
+            };
+            route.danger = next == null ? null : new RouteDanger(next, next.defaultChance, danger != null && danger.unknown());
+            clearAndInit();
+        });
+        if (danger == null) return;
+        selector.setTooltip(Tooltip.of(Text.literal(level.label + " danger. Possible storms: " + level.forecast())));
+        input(x + left + 4, y, right, "Incident chance (%)", Integer.toString(danger.chance()), 3,
+                text -> route.danger = new RouteDanger(level, bounded(text, 0, 100, route.danger.chance()), danger.unknown()));
+        var disclosure = button(danger.unknown() ? "Crew: Unknown" : "Crew: Known", x, y + 26, left, () -> {
+            route.danger = new RouteDanger(level, route.danger.chance(), !danger.unknown());
+            clearAndInit();
+        });
+        disclosure.setTooltip(Tooltip.of(Text.literal("Choose whether the crew sees the danger level or Unknown.")));
     }
 
     private int routeSidebarWidth(int width) {
@@ -949,6 +973,7 @@ final class JourneyEditorScreen extends Screen {
             for (var passage : config.routes()) {
                 var route = new Route(passage.id(), passage.from(), passage.to());
                 route.distance = passage.distance();
+                route.danger = passage.danger();
                 if (passage.discovery() != null) {
                     route.event = passage.discovery().event();
                     route.book = passage.discovery().book();
@@ -998,7 +1023,7 @@ final class JourneyEditorScreen extends Screen {
                         cost.unit.equals("stacks"), cost.basis)).toList();
                 var discovery = route.event.isBlank() && route.book.isBlank() ? null
                         : new JourneyConfig.Discovery(route.event.trim(), route.book.trim());
-                paths.add(new JourneyConfig.Route(route.id.trim(), route.from.trim(), route.to.trim(), route.distance, supplies, discovery));
+                paths.add(new JourneyConfig.Route(route.id.trim(), route.from.trim(), route.to.trim(), route.distance, supplies, discovery, route.danger));
             }
             var required = new ArrayList<JourneyConfig.Component>();
             for (var component : components) {
@@ -1052,7 +1077,14 @@ final class JourneyEditorScreen extends Screen {
             return new JourneyConfig.Note(kind, title.strip(), text.replace('\n', ' ').replace('\r', ' ').strip(), discovery);
         }
     }
-    private static final class Route { String id,from,to,event="",book=""; int distance=1; final List<Cost> costs=new ArrayList<>(); Route(String id,String from,String to){this.id=id;this.from=from;this.to=to;} }
+    private static final class Route {
+        String id, from, to, event = "", book = "";
+        int distance = 1;
+        RouteDanger danger;
+        final List<Cost> costs = new ArrayList<>();
+
+        Route(String id, String from, String to) { this.id = id; this.from = from; this.to = to; }
+    }
     private static final class Cost {
         String item;
         String unit;

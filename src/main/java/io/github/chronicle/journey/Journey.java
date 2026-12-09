@@ -265,7 +265,9 @@ public final class Journey implements ModInitializer {
         }
     }
 
-    private static VesselInspection.Result verifyDraft(MinecraftServer server, TransferJournal.Prepared draft) throws IOException {
+    private record VerifiedDraft(VesselInspection.Result evidence, RouteDanger danger) {}
+
+    private static VerifiedDraft verifyDraft(MinecraftServer server, TransferJournal.Prepared draft) throws IOException {
         if (draft.stage() != TransferJournal.Stage.PREPARED) throw new IllegalStateException("Only a prepared draft can be verified.");
         var setup = requireSetup(server);
         if (!setup.configHash().equals(draft.configHash())) throw new IllegalStateException("Journey configuration changed since preparation.");
@@ -287,7 +289,7 @@ public final class Journey implements ModInitializer {
         }
         var priced = VesselSupplies.quote(server, live, costs, draft.stores()).evidence();
         draft.verifyLanding(priced);
-        return priced;
+        return new VerifiedDraft(priced, route.danger());
     }
 
     static TransferJournal.Prepared prepare(TransferJournal journal, Setup setup, JourneyConfig.Route route, VesselSupplies.Quote supplies,
@@ -348,9 +350,10 @@ public final class Journey implements ModInitializer {
             var journal = requireJournal(server);
             var draft = journal.requirePrepared(id);
             if (draft.passengers() != null) throw new IllegalStateException("Use passage confirm to approve the reviewed boarding split.");
-            var live = verifyDraft(server, draft);
+            var verified = verifyDraft(server, draft);
+            var live = verified.evidence();
             VesselTransfer.validateSupported(server, live.source(), live.landingBefore(), live.landingAfter());
-            var committed = journal.commit(id, live);
+            var committed = journal.commit(id, live, verified.danger());
             VesselTransfer.reserve(server, committed);
             return feedback(source, "Journey transfer " + id + " is committed. Resume to save the destination.");
         } catch (IOException | IllegalArgumentException | IllegalStateException failure) {
@@ -378,12 +381,13 @@ public final class Journey implements ModInitializer {
         var passengers = draft.passengers();
         if (passengers == null) throw new IllegalStateException("Prepare a Journey passage with a boarding split first.");
         if (!consoleOperator(source)) requireDepartureAuthority(source, requireSetup(server).config(), passengers);
-        var live = verifyDraft(server, draft);
+        var verified = verifyDraft(server, draft);
+        var live = verified.evidence();
         VesselTransfer.validateSupported(server, live.source(), live.landingBefore(), live.landingAfter());
         server.getPlayerManager().saveAllPlayerData();
         PassengerTravel.requireSaved(server, passengers, draft.source().bounds());
         var id = draft.id();
-        draft = journal.commit(id, live);
+        draft = journal.commit(id, live, verified.danger());
         VesselTransfer.reserve(server, draft);
         while (draft.stage().committed()) draft = VesselTransfer.resume(server, journal, id);
         return passengers;
@@ -451,16 +455,22 @@ public final class Journey implements ModInitializer {
         ADMISSION_HOLDS.remove(server);
     }
 
+    private static String incidentStatus(ServerCommandSource source, TransferJournal.Prepared draft) {
+        return consoleOperator(source) && draft.incident() != null ? " Incident outcome: " + draft.incident().label + "." : "";
+    }
+
     private static int transferStatus(ServerCommandSource source) {
         try {
             var draft = requireJournal(source.getServer()).current();
             if (draft == null) return feedback(source, "No Journey transfer is prepared.");
             if (draft.stage() == TransferJournal.Stage.COMPLETE || draft.stage() == TransferJournal.Stage.DISCARDED) {
                 var location = draft.stage() == TransferJournal.Stage.COMPLETE ? draft.landingAfter().bounds() : draft.source().bounds();
-                return feedback(source, "Journey vessel is docked in " + location.dimension() + " at " + location.min() + ".");
+                return feedback(source, "Journey vessel is docked in " + location.dimension() + " at " + location.min() + "."
+                        + incidentStatus(source, draft));
             }
             if (draft.stage().committed()) {
-                return feedback(source, "Journey transfer " + draft.id() + " is awaiting recovery at " + draft.stage() + ".");
+                return feedback(source, "Journey transfer " + draft.id() + " is awaiting recovery at " + draft.stage() + "."
+                        + incidentStatus(source, draft));
             }
             return feedback(source, "Prepared Journey transfer " + draft.id() + " for route " + draft.route()
                     + " from " + draft.source().bounds().dimension() + " to " + draft.landingBefore().bounds().dimension() + ".");

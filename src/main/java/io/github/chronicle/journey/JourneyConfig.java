@@ -85,8 +85,12 @@ record JourneyConfig(Map<String, Destination> destinations, List<Route> routes, 
         }
     }
 
-    record Route(String id, String from, String to, int distance, List<Cost> supplies, Discovery discovery) {
+    record Route(String id, String from, String to, int distance, List<Cost> supplies, Discovery discovery, RouteDanger danger) {
         Route { supplies = List.copyOf(supplies); }
+
+        Route(String id, String from, String to, int distance, List<Cost> supplies, Discovery discovery) {
+            this(id, from, to, distance, supplies, discovery, null);
+        }
 
         Route(String id, String from, String to, Map<String, Integer> costs, Discovery discovery) {
             this(id, from, to, 1, costs.entrySet().stream()
@@ -138,14 +142,14 @@ record JourneyConfig(Map<String, Destination> destinations, List<Route> routes, 
         try { text = StandardCharsets.UTF_8.newDecoder().decode(ByteBuffer.wrap(bytes)).toString(); }
         catch (CharacterCodingException badEncoding) { throw new IllegalArgumentException("Journey configuration must be UTF-8.", badEncoding); }
         JsonObject json = BookConfig.strictObject(text);
-        int schema = (int) integer(json.get("schema"), "schema", 1, 11);
+        int schema = (int) integer(json.get("schema"), "schema", 1, 12);
         boolean editor = schema >= 5;
         JsonObject root = switch (schema) {
             case 1 -> object(json, "configuration", "schema", "destinations", "routes");
             case 4 -> object(json, "configuration", "schema", "destinations", "routes", "requiredComponents", "vessel");
             case 5, 6, 7 -> object(json, "configuration", "schema", "destinations", "routes", "requiredComponents", "vessel", "allowAshore", "crewCanDepart");
             case 8, 9 -> object(json, "configuration", "schema", "destinations", "routes", "requiredComponents", "vessel", "allowAshore", "crewCanDepart", "shipRespawns");
-            case 10, 11 -> object(json, "configuration", "schema", "destinations", "routes", "requiredComponents", "vessel", "allowAshore", "crewCanDepart", "shipRespawns", "bookClues");
+            case 10, 11, 12 -> object(json, "configuration", "schema", "destinations", "routes", "requiredComponents", "vessel", "allowAshore", "crewCanDepart", "shipRespawns", "bookClues");
             default -> object(json, "configuration", "schema", "destinations", "routes", "requiredComponents");
         };
 
@@ -168,7 +172,10 @@ record JourneyConfig(Map<String, Destination> destinations, List<Route> routes, 
         List<Route> routes = new ArrayList<>();
         for (JsonElement entry : array(root, "routes", MAX_ROUTES)) {
             boolean gated = schema >= 3 && entry.isJsonObject() && entry.getAsJsonObject().has("discovery");
-            JsonObject row = editor
+            JsonObject row = schema >= 12
+                    ? (gated ? object(entry, "route", "id", "from", "to", "distance", "costs", "discovery", "danger")
+                    : object(entry, "route", "id", "from", "to", "distance", "costs", "danger"))
+                    : editor
                     ? (gated ? object(entry, "route", "id", "from", "to", "distance", "costs", "discovery")
                     : object(entry, "route", "id", "from", "to", "distance", "costs"))
                     : (gated ? object(entry, "route", "id", "from", "to", "costs", "discovery")
@@ -180,7 +187,8 @@ record JourneyConfig(Map<String, Destination> destinations, List<Route> routes, 
                 throw new IllegalArgumentException("Route " + id + " needs two distinct configured destinations.");
             }
             if (routes.stream().anyMatch(route -> route.id().equals(id))) throw new IllegalArgumentException("Duplicate route: " + id);
-            routes.add(new Route(id, from, to, editor ? distance(row) : 1, costs(row, schema), gated ? discovery(row.get("discovery")) : null));
+            routes.add(new Route(id, from, to, editor ? distance(row) : 1, costs(row, schema),
+                    gated ? discovery(row.get("discovery")) : null, schema >= 12 ? danger(row.get("danger")) : null));
         }
         Vessel vessel = schema == 4 ? vessel(root.get("vessel"), destinations, schema) : editor ? nullableVessel(root.get("vessel"), destinations, schema) : null;
         return new JourneyConfig(destinations, routes, schema == 1 ? List.of() : components(root, schema), vessel,
@@ -206,7 +214,7 @@ record JourneyConfig(Map<String, Destination> destinations, List<Route> routes, 
 
     byte[] encode() {
         var root = new JsonObject();
-        root.addProperty("schema", 11);
+        root.addProperty("schema", 12);
         var destinationsJson = new JsonArray();
         for (Destination destination : destinations.values()) {
             var row = new JsonObject();
@@ -238,6 +246,7 @@ record JourneyConfig(Map<String, Destination> destinations, List<Route> routes, 
             }
             row.add("costs", costs);
             if (route.discovery() != null) row.add("discovery", encodeDiscovery(route.discovery()));
+            row.add("danger", encodeDanger(route.danger()));
             routesJson.add(row);
         }
         root.add("routes", routesJson);
@@ -379,7 +388,7 @@ record JourneyConfig(Map<String, Destination> destinations, List<Route> routes, 
         for (JsonElement entry : array(root, "requiredComponents", 16)) {
             JsonObject row = switch (schema) {
                 case 8, 9, 10 -> object(entry, "required component", "label", "blocks", "region");
-                case 11 -> object(entry, "required component", "label", "blocks", "region", "minimumPercent", "replacementTag");
+                case 11, 12 -> object(entry, "required component", "label", "blocks", "region", "minimumPercent", "replacementTag");
                 default -> object(entry, "required component", "label", "blocks");
             };
             String label = string(row, "label", 80);
@@ -411,6 +420,28 @@ record JourneyConfig(Map<String, Destination> destinations, List<Route> routes, 
     private static int legacyY(int index) { return 125 + (index / 6) * 250; }
     private static int coordinate(JsonObject row, String name) { return (int) integer(row.get(name), name, 0, 1000); }
     private static int distance(JsonObject row) { return (int) integer(row.get("distance"), "distance", 1, 1000); }
+
+    private static RouteDanger danger(JsonElement value) {
+        if (value.isJsonNull()) return null;
+        var row = object(value, "route danger", "level", "chance", "unknown");
+        String name = string(row, "level", 8);
+        var level = switch (name) {
+            case "low" -> RouteDanger.Level.LOW;
+            case "medium" -> RouteDanger.Level.MEDIUM;
+            case "high" -> RouteDanger.Level.HIGH;
+            default -> throw new IllegalArgumentException("Route danger level must be low, medium or high.");
+        };
+        return new RouteDanger(level, (int) integer(row.get("chance"), "incident chance", 0, 100), bool(row, "unknown"));
+    }
+
+    private static JsonElement encodeDanger(RouteDanger danger) {
+        if (danger == null) return JsonNull.INSTANCE;
+        var row = new JsonObject();
+        row.addProperty("level", danger.level().name().toLowerCase(java.util.Locale.ROOT));
+        row.addProperty("chance", danger.chance());
+        row.addProperty("unknown", danger.unknown());
+        return row;
+    }
     private static int offset(JsonObject row, String axis) { return (int) integer(row.get(axis), axis, 0, AreaBounds.MAX_AXIS - 1); }
     private static BlockPosition absolutePosition(JsonObject row) {
         return new BlockPosition(signedInteger(row.get("x"), "x", -BlockPosition.MAX_HORIZONTAL, BlockPosition.MAX_HORIZONTAL),

@@ -104,8 +104,8 @@ final class TransferJournalTest {
         var draft = journal.prepare("voyage", CONFIG_HASH, evidence(), 0);
         journal.advance(draft.id(), TransferJournal.Stage.PREPARED, TransferJournal.Stage.PLACING);
         byte[] current = Files.readAllBytes(path);
-        // Strip the store count, one store, two empty flags and empty visit list. Schema 3 ended with one int.
-        int snapshotsEnd = current.length - 32 - 8;
+        // Strip counted stores, flags, visits and the empty UTF outcome. Schema 3 ended with one int.
+        int snapshotsEnd = current.length - 32 - 10;
         int bodyLength = snapshotsEnd + Integer.BYTES;
         byte[] body = ByteBuffer.allocate(bodyLength).put(Arrays.copyOf(current, snapshotsEnd)).putInt(0).array();
         ByteBuffer.wrap(body).putInt(Integer.BYTES, 3);
@@ -169,11 +169,35 @@ final class TransferJournalTest {
         journal.advance(draft.id(), TransferJournal.Stage.RETIRING, TransferJournal.Stage.COMPLETE);
         byte[] current = Files.readAllBytes(path);
         // Schema 5 ends after the leg. Remove the visit count and its two length-prefixed ASCII IDs.
-        byte[] oldBody = Arrays.copyOf(current, current.length - 32 - 1 - (2 + "sky_dock".length()) - (2 + "isles".length()));
+        byte[] oldBody = Arrays.copyOf(current, current.length - 32 - 2 - 1 - (2 + "sky_dock".length()) - (2 + "isles".length()));
         ByteBuffer.wrap(oldBody).putInt(Integer.BYTES, 5);
         Files.write(path, ByteBuffer.allocate(oldBody.length + 32).put(oldBody)
                 .put(HexFormat.of().parseHex(TransferJournal.fingerprint(oldBody))).array());
         assertEquals(List.of("sky_dock", "isles"), TransferJournal.open(path).current().visited());
+    }
+
+    @Test
+    void routeIncidentIsChosenOnlyAtCommitAndSurvivesEveryCheckpoint() throws IOException {
+        Path path = directory.resolve("journey-transfer.bin");
+        var journal = TransferJournal.open(path);
+        var voyage = evidence(3);
+        var manifest = new PassengerManifest(List.of(new PassengerManifest.Traveler(new UUID(0, 1), new Vec3d(0.5, 1, 0.5))), List.of());
+        var draft = journal.prepare("voyage", CONFIG_HASH, voyage, -1, manifest);
+        var danger = new RouteDanger(RouteDanger.Level.LOW, 100, true);
+        assertNull(draft.incident());
+        assertThrows(IllegalStateException.class, () -> journal.commit(draft.id(), evidence(), danger));
+        assertNull(TransferJournal.open(path).current().incident());
+
+        var committed = journal.commit(draft.id(), voyage, danger);
+        assertEquals(RouteDanger.Incident.THUNDERSTORM, committed.incident());
+        var stage = TransferJournal.Stage.PLACING;
+        for (var next : List.of(TransferJournal.Stage.ARRIVING, TransferJournal.Stage.RETIRING, TransferJournal.Stage.COMPLETE)) {
+            var reopened = TransferJournal.open(path);
+            assertEquals(committed.incident(), reopened.current().incident());
+            reopened.advance(draft.id(), stage, next);
+            stage = next;
+        }
+        assertEquals(committed.incident(), TransferJournal.open(path).current().incident());
     }
 
     @Test
