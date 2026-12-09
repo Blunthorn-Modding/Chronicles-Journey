@@ -76,7 +76,7 @@ Schema 4 and later can register the vessel at a configured destination in its in
 
 Vanilla standing, wall and hanging signs travel with the ship, including both faces, color, glow and wax. Include the deck, wall or ceiling holding the sign in the vessel Region. A wall-hanging sign chain needs a mount at one end inside the same Region.
 
-Vanilla furnaces, smokers and blast furnaces can be part of the engine or galley. Let them cool completely before departure and leave either the input slot or the fuel slot empty. Their remaining contents, orientation, custom names and recipe history travel with them.
+Vanilla furnaces, smokers and blast furnaces can stay lit with both input and fuel loaded. Journey captures their exact progress at confirmation, then pauses smelting until the crossing is complete. Their inventories, burn time, cooking progress and recipe history travel with them. A change to furnace contents after review, including a finished recipe, calls for a fresh review.
 
 The ship supports up to 16 single chests or barrels as supply stores. Journey follows attached Core **Block** sites to the ship's current dock and retains the legacy `stores` offsets in existing saves. Keep Core-managed loot chests outside the departure and landing footprints. Their refill and collection history is tied to world coordinates. Paid passages count plain stacks in the registered stores. Journey reserves exact item costs first, then draws pooled food from the remaining inventory in store and slot order. The quote shows what is aboard, what will remain, and the whole food items spent. A final food item can supply more saturation than needed. Named, customized and unrelated items stay aboard.
 

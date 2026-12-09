@@ -260,8 +260,8 @@ final class JourneyNavigation {
                            VesselSupplies.Quote quote, List<Integer> stores, String problem) {
         Review proof(Journey.Setup setup, JourneyConfig.Route route) throws IOException {
             var evidence = quote.evidence();
-            return new Review(setup.configHash(), route.id(), manifest, quote.totals(), hash(evidence.source()),
-                    hash(evidence.landingBefore()), hash(evidence.landingAfter()));
+            return new Review(setup.configHash(), route.id(), manifest, quote.totals(), hash(VesselInspection.forReview(evidence.source())),
+                    hash(evidence.landingBefore()), hash(VesselInspection.forReview(evidence.landingAfter())));
         }
 
         private static String hash(AreaSnapshot snapshot) throws IOException {

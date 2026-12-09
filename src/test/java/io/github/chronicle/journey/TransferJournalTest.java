@@ -176,6 +176,38 @@ final class TransferJournalTest {
         assertEquals(List.of("sky_dock", "isles"), TransferJournal.open(path).current().visited());
     }
 
+    @Test
+    void commitsTheLiveSmeltingClocksWithoutOverlookingInventoryOrFacingChanges() throws IOException {
+        Path path = directory.resolve("journey-transfer.bin");
+        var journal = TransferJournal.open(path);
+        var earlier = smelter(false, 0, 0, 3, "north");
+        var draft = journal.prepare("voyage", CONFIG_HASH, earlier);
+        var live = smelter(true, 1400, 35, 3, "north");
+        assertThrows(IllegalStateException.class, () -> journal.commit(draft.id(), smelter(true, 1400, 35, 2, "north")));
+        assertThrows(IllegalStateException.class, () -> journal.commit(draft.id(), smelter(true, 1400, 35, 3, "west")));
+        assertEquals(draft, TransferJournal.open(path).current());
+        assertFalse(earlier.source().equals(live.source()));
+        assertEquals(VesselInspection.forReview(earlier.source()), VesselInspection.forReview(live.source()));
+
+        var committed = journal.commit(draft.id(), live);
+        assertEquals(TransferJournal.Stage.PLACING, committed.stage());
+        assertEquals(live.source(), committed.source());
+        assertEquals(live.landingAfter(), committed.landingAfter());
+        assertEquals(committed, TransferJournal.open(path).current());
+    }
+
+    private static VesselInspection.Result smelter(boolean lit, int fuelTime, int cookingTime, int count, String facing) {
+        var cells = evidence();
+        String block = "{\"Name\":\"minecraft:furnace\",\"Properties\":{\"facing\":\"" + facing + "\",\"lit\":\"" + lit + "\"}}";
+        String nbt = "{id:\"minecraft:furnace\",Items:[{Slot:0b,id:\"minecraft:iron_ore\",count:" + count
+                + "}],lit_time_remaining:" + fuelTime + "s,lit_total_time:" + (lit ? 1600 : 0)
+                + "s,cooking_time_spent:" + cookingTime + "s,cooking_total_time:200s";
+        return new VesselInspection.Result(
+                new AreaSnapshot(cells.source().bounds(), List.of(block), new int[1], Map.of(0, nbt + ",x:2,y:100,z:1}")),
+                cells.landingBefore(),
+                new AreaSnapshot(cells.landingAfter().bounds(), List.of(block), new int[1], Map.of(0, nbt + ",x:2,y:120,z:1}")), 1, 1);
+    }
+
     private static VesselInspection.Result evidence() {
         return evidence(1);
     }

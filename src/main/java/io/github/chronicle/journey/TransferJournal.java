@@ -95,6 +95,17 @@ final class TransferJournal {
         publish(draft.knownOrigin() ? draft.at(Stage.DISCARDED) : null);
     }
 
+    Prepared commit(UUID id, VesselInspection.Result live) throws IOException {
+        var draft = requirePrepared(id);
+        if (draft.stage() != Stage.PREPARED) throw new IllegalStateException("Only a prepared draft can be committed.");
+        draft.verify(live);
+        // The journal switches stage and pins the exact live clocks in the same atomic write.
+        var committed = new Prepared(id, draft.route(), draft.configHash(), live.source(), live.landingBefore(), live.landingAfter(),
+                Stage.PLACING, draft.knownOrigin(), draft.stores(), draft.passengers(), draft.leg(), draft.visited());
+        publish(committed);
+        return committed;
+    }
+
     Prepared advance(UUID id, Stage expected, Stage next) throws IOException {
         var draft = requirePrepared(id);
         if (draft.stage() != expected || !expected.canAdvanceTo(next, draft.passengers() != null)) {
@@ -310,8 +321,19 @@ final class TransferJournal {
         }
 
         void verify(VesselInspection.Result live) {
-            if (!source.equals(live.source())) throw new IllegalStateException("Source vessel or cargo changed since preparation.");
-            if (!landingBefore.equals(live.landingBefore()) || !landingAfter.equals(live.landingAfter())) {
+            verifySource(live.source());
+            verifyLanding(live);
+        }
+
+        void verifySource(AreaSnapshot live) {
+            if (!VesselInspection.forReview(source).equals(VesselInspection.forReview(live))) {
+                throw new IllegalStateException("Source vessel or cargo changed since preparation.");
+            }
+        }
+
+        void verifyLanding(VesselInspection.Result live) {
+            if (!landingBefore.equals(live.landingBefore())
+                    || !VesselInspection.forReview(landingAfter).equals(VesselInspection.forReview(live.landingAfter()))) {
                 throw new IllegalStateException("Landing evidence changed since preparation.");
             }
         }

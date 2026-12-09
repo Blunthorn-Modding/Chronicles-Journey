@@ -38,6 +38,7 @@ import net.minecraft.registry.RegistryKeys;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.command.ServerCommandSource;
 import net.minecraft.server.network.ServerPlayerEntity;
+import net.minecraft.server.world.ServerWorld;
 import net.minecraft.text.Text;
 import net.minecraft.util.Identifier;
 import net.minecraft.util.WorldSavePath;
@@ -264,7 +265,7 @@ public final class Journey implements ModInitializer {
         }
     }
 
-    private static void verifyDraft(MinecraftServer server, TransferJournal.Prepared draft) throws IOException {
+    private static VesselInspection.Result verifyDraft(MinecraftServer server, TransferJournal.Prepared draft) throws IOException {
         if (draft.stage() != TransferJournal.Stage.PREPARED) throw new IllegalStateException("Only a prepared draft can be verified.");
         var setup = requireSetup(server);
         if (!setup.configHash().equals(draft.configHash())) throw new IllegalStateException("Journey configuration changed since preparation.");
@@ -279,12 +280,14 @@ public final class Journey implements ModInitializer {
         }
         var live = inspect(server, setup.config(), route, bounds, passengers);
         VesselReadiness.requireReady(live.source(), setup.config().requiredComponents());
-        if (!draft.source().equals(live.source())) throw new IllegalStateException("Source vessel or cargo changed since preparation.");
+        draft.verifySource(live.source());
         var costs = VesselSupplies.costs(route, passengers);
         if (setup.config().vessel() != null && !stores(server, setup.config(), bounds, null, costs.isEmpty()).equals(draft.stores())) {
             throw new IllegalStateException("The ship's supply stores changed. Review a new passage.");
         }
-        draft.verify(VesselSupplies.quote(server, live, costs, draft.stores()).evidence());
+        var priced = VesselSupplies.quote(server, live, costs, draft.stores()).evidence();
+        draft.verifyLanding(priced);
+        return priced;
     }
 
     static TransferJournal.Prepared prepare(TransferJournal journal, Setup setup, JourneyConfig.Route route, VesselSupplies.Quote supplies,
@@ -345,10 +348,10 @@ public final class Journey implements ModInitializer {
             var journal = requireJournal(server);
             var draft = journal.requirePrepared(id);
             if (draft.passengers() != null) throw new IllegalStateException("Use passage confirm to approve the reviewed boarding split.");
-            verifyDraft(server, draft);
-            VesselTransfer.validateSupported(server, draft);
-            journal.advance(id, TransferJournal.Stage.PREPARED, TransferJournal.Stage.PLACING);
-            VesselTransfer.reserve(server);
+            var live = verifyDraft(server, draft);
+            VesselTransfer.validateSupported(server, live.source(), live.landingBefore(), live.landingAfter());
+            var committed = journal.commit(id, live);
+            VesselTransfer.reserve(server, committed);
             return feedback(source, "Journey transfer " + id + " is committed. Resume to save the destination.");
         } catch (IOException | IllegalArgumentException | IllegalStateException failure) {
             return failure(source, failure);
@@ -375,12 +378,12 @@ public final class Journey implements ModInitializer {
         var passengers = draft.passengers();
         if (passengers == null) throw new IllegalStateException("Prepare a Journey passage with a boarding split first.");
         if (!consoleOperator(source)) requireDepartureAuthority(source, requireSetup(server).config(), passengers);
-        verifyDraft(server, draft);
-        VesselTransfer.validateSupported(server, draft);
+        var live = verifyDraft(server, draft);
+        VesselTransfer.validateSupported(server, live.source(), live.landingBefore(), live.landingAfter());
         server.getPlayerManager().saveAllPlayerData();
         PassengerTravel.requireSaved(server, passengers, draft.source().bounds());
         var id = draft.id();
-        draft = journal.advance(id, TransferJournal.Stage.PREPARED, TransferJournal.Stage.PLACING);
+        draft = journal.commit(id, live);
         VesselTransfer.reserve(server, draft);
         while (draft.stage().committed()) draft = VesselTransfer.resume(server, journal, id);
         return passengers;
@@ -422,10 +425,26 @@ public final class Journey implements ModInitializer {
         return hold != null && hold.travelers().contains(id);
     }
 
+    public static boolean holdsSmelter(ServerWorld world, BlockPos pos) {
+        var hold = ADMISSION_HOLDS.get(world.getServer());
+        if (hold == null) return false;
+        if (hold.source() == null) return true;
+        String dimension = world.getRegistryKey().getValue().toString();
+        return contains(hold.source(), dimension, pos) || contains(hold.landing(), dimension, pos);
+    }
+
+    private static boolean contains(AreaBounds bounds, String dimension, BlockPos pos) {
+        return bounds.dimension().equals(dimension)
+                && pos.getX() >= bounds.min().x() && pos.getX() <= bounds.max().x()
+                && pos.getY() >= bounds.min().y() && pos.getY() <= bounds.max().y()
+                && pos.getZ() >= bounds.min().z() && pos.getZ() <= bounds.max().z();
+    }
+
     static void holdAdmission(MinecraftServer server, TransferJournal.Prepared draft) {
         Set<UUID> travelers = draft == null || draft.passengers() == null ? Set.of() : draft.passengers().travelerIds();
         ADMISSION_HOLDS.put(server, new Admission(travelers,
-                draft != null && draft.stage() == TransferJournal.Stage.ARRIVING ? travelers : Set.of()));
+                draft != null && draft.stage() == TransferJournal.Stage.ARRIVING ? travelers : Set.of(),
+                draft == null ? null : draft.source().bounds(), draft == null ? null : draft.landingBefore().bounds()));
     }
 
     static void releaseAdmission(MinecraftServer server) {
@@ -591,7 +610,7 @@ public final class Journey implements ModInitializer {
 
     record Setup(JourneyConfig config, String configHash, String problem, AtomicDataFile storage) {}
 
-    private record Admission(Set<UUID> travelers, Set<UUID> reconnecting) {}
+    private record Admission(Set<UUID> travelers, Set<UUID> reconnecting, AreaBounds source, AreaBounds landing) {}
 
     private enum Capture { INSPECT, TRANSFER, PASSAGE }
 }

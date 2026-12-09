@@ -38,6 +38,7 @@ import net.minecraft.util.math.Vec3d;
 final class VesselTransfer {
     static final String HOLD = "chronicle_journey:transfer";
     private static final AreaCell AIR = new AreaCell("{\"Name\":\"minecraft:air\"}", null);
+    private static final Set<String> SMELTERS = Set.of("minecraft:furnace", "minecraft:smoker", "minecraft:blast_furnace");
 
     private VesselTransfer() {}
 
@@ -218,7 +219,7 @@ final class VesselTransfer {
         if (!id.getNamespace().equals("minecraft") || !state.getFluidState().isEmpty()) return false;
         String path = id.getPath();
         return state.isAir() || state.isOf(Blocks.CHEST) || state.isOf(Blocks.BARREL) || state.isOf(Blocks.LECTERN)
-                || isVanillaSmelter(state)
+                || isVanillaSmelter(id.toString())
                 || state.getBlock() instanceof AbstractSignBlock
                 || state.isOf(Blocks.CARTOGRAPHY_TABLE) || state.isOf(Blocks.STONE) || state.isOf(Blocks.GLASS)
                 || state.isOf(Blocks.IRON_BLOCK) || path.endsWith("_planks")
@@ -226,8 +227,10 @@ final class VesselTransfer {
     }
 
     static boolean isVanillaSmelter(BlockState state) {
-        return state.isOf(Blocks.FURNACE) || state.isOf(Blocks.SMOKER) || state.isOf(Blocks.BLAST_FURNACE);
+        return isVanillaSmelter(Registries.BLOCK.getId(state.getBlock()).toString());
     }
+
+    static boolean isVanillaSmelter(String id) { return SMELTERS.contains(id); }
 
     private static ServerWorld checkedWorld(MinecraftServer server, AreaBounds bounds, Set<UUID> travelers) {
         ServerWorld world = VesselInspection.loadedWorld(server, bounds);

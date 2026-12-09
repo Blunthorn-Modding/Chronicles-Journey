@@ -1,5 +1,6 @@
 package io.github.chronicle.journey;
 
+import com.google.gson.JsonParser;
 import com.mojang.brigadier.exceptions.CommandSyntaxException;
 import com.mojang.serialization.JsonOps;
 import io.github.chronicle.core.areas.AreaBounds;
@@ -17,7 +18,6 @@ import java.util.Set;
 import java.util.UUID;
 import net.minecraft.server.network.ServerPlayerEntity;
 import net.minecraft.block.AbstractSignBlock;
-import net.minecraft.block.AbstractFurnaceBlock;
 import net.minecraft.block.BlockState;
 import net.minecraft.block.Blocks;
 import net.minecraft.block.HangingSignBlock;
@@ -155,6 +155,28 @@ final class VesselInspection {
         return new AreaSnapshot(bounds, List.copyOf(palette.keySet()), indices, entities);
     }
 
+    /** A review follows the ship and its inventory. The exact furnace clocks are captured at commitment. */
+    static AreaSnapshot forReview(AreaSnapshot source) {
+        var equivalent = new LinkedHashMap<Integer, AreaCell>();
+        for (int index : source.blockEntities().keySet()) {
+            var cell = source.cell(index);
+            var state = JsonParser.parseString(cell.blockStateJson()).getAsJsonObject();
+            if (!VesselTransfer.isVanillaSmelter(state.get("Name").getAsString())) continue;
+            var properties = state.getAsJsonObject("Properties");
+            if (properties != null && properties.has("lit")) properties.addProperty("lit", "false");
+            var data = readBlockEntity(cell, VesselTransfer.position(source.bounds(), index));
+            data.remove("lit_time_remaining");
+            data.remove("lit_total_time");
+            data.remove("cooking_time_spent");
+            data.remove("cooking_total_time");
+            equivalent.put(index, new AreaCell(state.toString(), data.toString()));
+        }
+        if (equivalent.isEmpty()) return source;
+        var cells = new ArrayList<AreaCell>(source.cells());
+        for (int index = 0; index < source.cells(); index++) cells.add(equivalent.getOrDefault(index, source.cell(index)));
+        return snapshot(source.bounds(), cells);
+    }
+
     static AreaBounds translate(AreaBounds source, AuthoringSite.Location from, AuthoringSite.Location to) {
         if (source.cells() > MAX_CELLS) throw new IllegalArgumentException("Vessel inspection supports up to " + MAX_CELLS + " cells.");
         if (!source.dimension().equals(from.dimension())) throw new IllegalArgumentException("Vessel and source Point must share a world.");
@@ -219,16 +241,7 @@ final class VesselInspection {
             if (!(entity instanceof AbstractFurnaceBlockEntity smelter)) {
                 throw new IllegalStateException("Vessel furnace data is incomplete at " + pos.toShortString() + ".");
             }
-            var data = smelter.createNbtWithIdentifyingData(world.getRegistryManager());
-            if (state.get(AbstractFurnaceBlock.LIT) || data.getShort("lit_time_remaining", (short) 0) != 0
-                    || data.getShort("cooking_time_spent", (short) 0) != 0) {
-                throw new IllegalStateException("Let the furnace or smoker at " + pos.toShortString() + " cool before departure.");
-            }
-            // With both slots filled, vanilla can restart smelting on either side of a saved checkpoint.
-            if (!smelter.getStack(0).isEmpty() && !smelter.getStack(1).isEmpty()) {
-                throw new IllegalStateException("Empty the input or fuel slot at " + pos.toShortString() + " before departure.");
-            }
-            return new AreaCell(encode(server, state), data.toString());
+            return new AreaCell(encode(server, state), smelter.createNbtWithIdentifyingData(world.getRegistryManager()).toString());
         }
         return AreaChanges.captureCell(server, world, pos, bounds, false);
     }
