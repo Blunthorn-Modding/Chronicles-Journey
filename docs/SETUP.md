@@ -33,7 +33,7 @@ Use the Host review pack's `journey-transit` world datapack for this pilot. It s
 
 Opening a singleplayer save to LAN or through e4mc lets both players preview passages on Minecraft's integrated server. Confirmed crossings use Journey's [dedicated-server passenger transfer pilot](#passenger-transfer-pilot). The pilot saves the destination, passenger positions and source retirement as separate recovery checkpoints. Launch a standard Fabric server with Java 21 and pass `-Dchronicle.journey.enablePassengerTransfer=true` before `-jar`. The process can run on the same PC as the host's game, and both players join it from Multiplayer. Multiworld and iCommon provide the additional destination worlds.
 
-The Host review pack contains `Journey Review Server\Start-Journey-Server.cmd`. It launches a separate copy of the demo save with the flag already set. Use Singleplayer for the preview copy and Multiplayer for the dedicated copy. Each keeps its own edits and journey progress.
+The solo review pack contains one prepared dedicated save under `Journey Review Server` and a saved **Chronicle Review** entry in Multiplayer at `127.0.0.1:25565`. Run `Start-Journey-Server.cmd` from that folder when the local review server is stopped. The prepared session is active. Join it with `/chronicle players join`, then walk aboard and use the navigation table. Reviews that require a second player can use a separate Player pack with the same server.
 
 ## Configuration file reference
 
