@@ -8,6 +8,7 @@ import java.io.IOException;
 import java.util.ArrayList;
 import java.util.IdentityHashMap;
 import java.util.Map;
+import java.util.concurrent.ThreadLocalRandom;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.text.Text;
 
@@ -45,15 +46,6 @@ final class JourneyTransit {
     }
 
     static long now(MinecraftServer server) { return server.getOverworld().getTime(); }
-
-    static long duration(RouteDanger.Incident incident) {
-        return switch (incident) {
-            case THUNDERSTORM -> 20 * 20L;
-            case ELECTRICAL_STORM -> 30 * 20L;
-            case SEVERE_STORM -> 40 * 20L;
-            case QUIET -> throw new IllegalArgumentException("Quiet crossings have no transit encounter.");
-        };
-    }
 
     static String status(MinecraftServer server, TransferJournal.Prepared passage, boolean operator) {
         String blocker = BLOCKERS.get(server);
@@ -105,7 +97,12 @@ final class JourneyTransit {
         TransferJournal.Prepared passage = null;
         try {
             passage = journal.current();
-            if (journal.transitStormAt(now(server))) return;
+            long clock = now(server);
+            if (journal.transitStormAt(clock)) {
+                StormLightning.strikeIfDue(server, journal, passage, clock, ThreadLocalRandom.current());
+                clear(server);
+                return;
+            }
             finish(server, journal, passage);
         } catch (IOException | IllegalArgumentException | IllegalStateException | CommandSyntaxException failure) {
             String message = JourneyNavigation.message(failure);

@@ -12,6 +12,22 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 
 final class RouteDangerTest {
     @Test
+    void stormSchedulesOneToFiveSpacedStrikesBeforeTheWeatherClears() {
+        var storm = RouteDanger.Incident.SEVERE_STORM;
+        long start = 1_000;
+        var one = StormLightning.schedule(storm, start, rolls(99, 0));
+        var five = StormLightning.schedule(storm, start, rolls(0, 0));
+        assertEquals(1, one.size());
+        assertEquals(5, five.size());
+        assertEquals(start + 240, five.getFirst());
+        assertEquals(List.of(), StormLightning.schedule(RouteDanger.Incident.QUIET, start, rolls(0, 0)));
+        for (int i = 1; i < five.size(); i++) {
+            org.junit.jupiter.api.Assertions.assertTrue(five.get(i) - five.get(i - 1) >= 100);
+        }
+        org.junit.jupiter.api.Assertions.assertTrue(five.getLast() < start + storm.durationTicks - 400);
+    }
+
+    @Test
     void percentileBoundaryAndSeverityControlSeparateChoices() {
         var low = new RouteDanger(RouteDanger.Level.LOW, 5, false);
         assertEquals(RouteDanger.Incident.THUNDERSTORM, low.roll(rolls(4, 0)));

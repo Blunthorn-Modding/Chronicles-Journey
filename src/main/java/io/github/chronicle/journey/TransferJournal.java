@@ -25,7 +25,7 @@ import java.util.concurrent.ThreadLocalRandom;
 /** World-owned evidence for one prepared move. Publication never applies a world effect. */
 final class TransferJournal {
     private static final int MAGIC = 0x4a545246; // JTRF
-    private static final int SCHEMA = 8;
+    private static final int SCHEMA = 9;
     private static final int CHECKSUM_BYTES = 32;
     private static final int MAX_BYTES = 8 * 1024 * 1024;
     private final AtomicDataFile file;
@@ -120,16 +120,26 @@ final class TransferJournal {
         return committed;
     }
 
-    Prepared enterTransit(UUID id, long readyAt) throws IOException {
+    Prepared enterTransit(UUID id, long readyAt, List<Long> strikes) throws IOException {
         var draft = requirePrepared(id);
         if (draft.stage() != Stage.RETIRING || draft.transit() == null || readyAt < 0) {
             throw new IllegalStateException("The ship has no transit stop ready to enter.");
         }
         var updated = new Prepared(id, draft.route(), draft.configHash(), draft.source(), draft.landingBefore(), draft.landingAfter(),
                 Stage.IN_TRANSIT, draft.knownOrigin(), draft.stores(), draft.passengers(), draft.leg(), draft.visited(),
-                draft.incident(), new Transit(draft.transit().destination(), readyAt));
+                draft.incident(), new Transit(draft.transit().destination(), readyAt, strikes, 0));
         publish(updated);
         return updated;
+    }
+
+    void claimStrike(UUID id, long expected, long now) throws IOException {
+        var draft = requirePrepared(id);
+        var transit = draft.transit();
+        if (draft.stage() != Stage.IN_TRANSIT || now < expected || now >= transit.readyAt()
+                || transit.nextStrikeAt() != expected) throw new IllegalStateException("That Journey lightning strike is no longer pending.");
+        var claimed = new Transit(transit.destination(), transit.readyAt(), transit.strikes(), transit.claimed() + 1);
+        publish(new Prepared(id, draft.route(), draft.configHash(), draft.source(), draft.landingBefore(), draft.landingAfter(),
+                draft.stage(), draft.knownOrigin(), draft.stores(), draft.passengers(), draft.leg(), draft.visited(), draft.incident(), claimed));
     }
 
     Prepared departTransit(UUID id, long now, VesselInspection.Result live, PassengerManifest manifest) throws IOException {
@@ -227,6 +237,9 @@ final class TransferJournal {
                     out.writeInt(destination.min().y());
                     out.writeInt(destination.min().z());
                     out.writeLong(draft.transit().readyAt());
+                    out.writeByte(draft.transit().strikes().size());
+                    for (long strike : draft.transit().strikes()) out.writeLong(strike);
+                    out.writeByte(draft.transit().claimed());
                 }
             }
             out.write(digest(buffer.toByteArray()));
@@ -276,7 +289,17 @@ final class TransferJournal {
         if (schema >= 8 && in.readBoolean()) {
             String dimension = in.readUTF();
             var min = new BlockPosition(in.readInt(), in.readInt(), in.readInt());
-            transit = new Transit(JourneyTransit.placedAt(source.bounds(), dimension, min), in.readLong());
+            var destination = JourneyTransit.placedAt(source.bounds(), dimension, min);
+            long readyAt = in.readLong();
+            if (schema >= 9) {
+                int count = in.readUnsignedByte();
+                if (count > StormLightning.MAX_STRIKES) throw new IOException("Too many Journey lightning strikes.");
+                var strikes = new ArrayList<Long>(count);
+                for (int i = 0; i < count; i++) strikes.add(in.readLong());
+                transit = new Transit(destination, readyAt, strikes, in.readUnsignedByte());
+            } else {
+                transit = new Transit(destination, readyAt);
+            }
         }
         return new Prepared(id, route, hash, source, before, after, stage, knownOrigin, stores, passengers, leg, visited, incident, transit);
     }
@@ -329,7 +352,23 @@ final class TransferJournal {
         }
     }
 
-    record Transit(AreaBounds destination, long readyAt) {}
+    record Transit(AreaBounds destination, long readyAt, List<Long> strikes, int claimed) {
+        Transit {
+            strikes = List.copyOf(strikes);
+            if (strikes.size() > StormLightning.MAX_STRIKES || claimed < 0 || claimed > strikes.size()) {
+                throw new IllegalArgumentException("Invalid Journey lightning count.");
+            }
+            long previous = -1;
+            for (long strike : strikes) {
+                if (strike <= previous || strike >= readyAt) throw new IllegalArgumentException("Invalid Journey lightning timing.");
+                previous = strike;
+            }
+        }
+
+        Transit(AreaBounds destination, long readyAt) { this(destination, readyAt, List.of(), 0); }
+
+        long nextStrikeAt() { return claimed < strikes.size() ? strikes.get(claimed) : Long.MAX_VALUE; }
+    }
 
     record Leg(String from, String to) {
         Leg {

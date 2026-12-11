@@ -221,7 +221,7 @@ final class TransferJournalTest {
         journal.advance(draft.id(), TransferJournal.Stage.PLACING, TransferJournal.Stage.ARRIVING);
         journal.advance(draft.id(), TransferJournal.Stage.ARRIVING, TransferJournal.Stage.RETIRING);
         assertThrows(IllegalStateException.class, () -> journal.advance(draft.id(), TransferJournal.Stage.RETIRING, TransferJournal.Stage.COMPLETE));
-        var underway = journal.enterTransit(draft.id(), 800);
+        var underway = journal.enterTransit(draft.id(), 800, List.of(600L, 700L));
         var reopened = TransferJournal.open(path);
         assertEquals(underway, reopened.current());
         assertFalse(reopened.pendingCommit());
@@ -230,6 +230,11 @@ final class TransferJournalTest {
         assertFalse(reopened.transitStormAt(800));
         assertEquals(List.of("dock"), reopened.current().visited());
         assertThrows(IllegalStateException.class, reopened::requireEmpty);
+        assertThrows(IllegalStateException.class, () -> reopened.claimStrike(draft.id(), 600, 599));
+        reopened.claimStrike(draft.id(), 600, 600);
+        assertThrows(IllegalStateException.class, () -> reopened.claimStrike(draft.id(), 600, 601));
+        assertEquals(700, TransferJournal.open(path).current().transit().nextStrikeAt());
+        assertThrows(IllegalStateException.class, () -> reopened.claimStrike(draft.id(), 700, 800));
         var finalLeg = new VesselInspection.Result(transitAfter, voyage.landingBefore(), voyage.landingAfter(), 1, 1);
         assertThrows(IllegalStateException.class, () -> reopened.departTransit(draft.id(), 799, finalLeg, manifest));
         var last = reopened.departTransit(draft.id(), 800, finalLeg, manifest);

@@ -19,8 +19,10 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.ThreadLocalRandom;
 import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.block.AbstractSignBlock;
+import net.minecraft.block.AbstractFireBlock;
 import net.minecraft.block.Block;
 import net.minecraft.block.BlockState;
 import net.minecraft.block.Blocks;
@@ -129,6 +131,9 @@ final class VesselTransfer {
             AreaCell after = landingAfter.cell(i);
             BlockState block = decode(server, origin);
             if (!supported(block)) {
+                if (source.bounds().dimension().equals(JourneyTransit.WORLD) && block.getBlock() instanceof AbstractFireBlock) {
+                    throw new IllegalStateException("Put out the fire at " + position(source.bounds(), i).toShortString() + " before the ship continues.");
+                }
                 throw new IllegalStateException("Unsupported vessel block at " + position(source.bounds(), i).toShortString() + ".");
             }
             if (!decode(server, before).isAir() || before.blockEntityNbt() != null
@@ -206,7 +211,10 @@ final class VesselTransfer {
         var next = placing ? (manifest == null ? TransferJournal.Stage.RETIRING : TransferJournal.Stage.ARRIVING)
                 : TransferJournal.Stage.COMPLETE;
         if (next == TransferJournal.Stage.COMPLETE && draft.transit() != null) {
-            var underway = journal.enterTransit(id, JourneyTransit.now(server) + JourneyTransit.duration(draft.incident()));
+            long start = JourneyTransit.now(server);
+            var incident = draft.incident();
+            var underway = journal.enterTransit(id, start + incident.durationTicks,
+                    StormLightning.schedule(incident, start, ThreadLocalRandom.current()));
             release(server);
             JourneyTransit.tellCrew(server, underway, underway.incident().cue + " Stay aboard while the ship rides it out.");
             return underway;
