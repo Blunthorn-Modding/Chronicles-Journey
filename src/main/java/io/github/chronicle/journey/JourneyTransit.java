@@ -64,6 +64,7 @@ final class JourneyTransit {
         VesselTransfer.requirePassengerPilot(server);
         long clock = now(server);
         if (clock < passage.transit().readyAt()) throw new IllegalStateException(status(server, passage, true));
+        StormDebris.clear(server);
         var origin = passage.landingAfter().bounds();
         var world = VesselInspection.loadedWorld(server, origin);
         var original = passage.passengers();
@@ -93,17 +94,24 @@ final class JourneyTransit {
     }
 
     static void tick(MinecraftServer server, TransferJournal journal) {
-        if (journal == null || !journal.inTransit() || server.getTicks() % 20 != 0 || !server.getTickManager().shouldTick()) return;
+        if (journal == null || !journal.inTransit()) {
+            StormDebris.clear(server);
+            return;
+        }
+        if (!server.getTickManager().shouldTick()) return;
         TransferJournal.Prepared passage = null;
         try {
             passage = journal.current();
             long clock = now(server);
             if (journal.transitStormAt(clock)) {
-                StormLightning.tick(server, journal, passage, clock, ThreadLocalRandom.current());
-                clear(server);
+                StormDebris.tick(server, journal, passage, clock);
+                if (server.getTicks() % 20 == 0) {
+                    StormLightning.tick(server, journal, journal.current(), clock, ThreadLocalRandom.current());
+                    clear(server);
+                }
                 return;
             }
-            finish(server, journal, passage);
+            if (server.getTicks() % 20 == 0) finish(server, journal, passage);
         } catch (IOException | IllegalArgumentException | IllegalStateException | CommandSyntaxException failure) {
             String message = JourneyNavigation.message(failure);
             if (!message.equals(BLOCKERS.put(server, message)) && passage != null) {

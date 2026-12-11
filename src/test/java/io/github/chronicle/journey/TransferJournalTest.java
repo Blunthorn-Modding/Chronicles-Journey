@@ -223,11 +223,11 @@ final class TransferJournalTest {
         assertThrows(IllegalStateException.class, () -> journal.advance(draft.id(), TransferJournal.Stage.RETIRING, TransferJournal.Stage.COMPLETE));
         var targetedStrike = new StormLightning.Strike(600, sailor);
         var legacyStrike = new StormLightning.Strike(700, null);
-        var underway = journal.enterTransit(draft.id(), 800, List.of(targetedStrike, legacyStrike));
+        var underway = journal.enterTransit(draft.id(), 800, List.of(targetedStrike, legacyStrike), null);
         byte[] current = Files.readAllBytes(path);
         // Schema 9 stored only due times and the consumed count. Model a save after the first bolt.
         int strikeDataLength = 1 + (Long.BYTES + 1 + 2 * Long.BYTES) + (Long.BYTES + 1) + 1;
-        int strikesOffset = current.length - 32 - strikeDataLength;
+        int strikesOffset = current.length - 32 - 1 - strikeDataLength;
         byte[] oldBody = ByteBuffer.allocate(strikesOffset + 2 + 2 * Long.BYTES)
                 .put(current, 0, strikesOffset).put((byte) 2).putLong(600).putLong(700).put((byte) 1).array();
         ByteBuffer.wrap(oldBody).putInt(Integer.BYTES, 9);
