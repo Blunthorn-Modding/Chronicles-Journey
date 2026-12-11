@@ -102,7 +102,12 @@ final class VesselSupplies {
         if (costs.isEmpty()) return new Quote(evidence, List.of());
         if (stores.isEmpty()) throw new IllegalArgumentException("Specify a single chest or barrel on the vessel for the route cost.");
         AreaSnapshot arrival = evidence.landingAfter();
-        var copies = stores.stream().map(index -> store(server, arrival, evidence.source().bounds(), index)).toList();
+        var copies = new ArrayList<Store>();
+        for (int index : stores) {
+            var copy = store(server, arrival, index);
+            if (copy != null) copies.add(copy);
+        }
+        if (copies.isEmpty()) throw new IllegalStateException("No marked supply chest or barrel remains. Replace one before departing.");
         var totals = new ArrayList<Total>();
         // A food item already reserved as an exact cost cannot be spent again on rations.
         for (var cost : costs.entrySet()) {
@@ -173,14 +178,12 @@ final class VesselSupplies {
         return isFoodPool(item) ? formatAmount(item, amount) + " food saturation points" : amount + " " + item;
     }
 
-    private static Store store(MinecraftServer server, AreaSnapshot arrival, AreaBounds source, int index) {
+    private static Store store(MinecraftServer server, AreaSnapshot arrival, int index) {
         var cell = arrival.cell(index);
         var state = VesselTransfer.decode(server, cell);
         boolean chest = state.isOf(Blocks.CHEST) && state.get(ChestBlock.CHEST_TYPE) == ChestType.SINGLE;
-        if ((!chest && !state.isOf(Blocks.BARREL)) || cell.blockEntityNbt() == null) {
-            throw new IllegalArgumentException("The supply store at " + VesselTransfer.position(source, index).toShortString()
-                    + " must be a single chest or a barrel.");
-        }
+        if (!chest && !state.isOf(Blocks.BARREL)) return null;
+        if (cell.blockEntityNbt() == null) throw new IllegalArgumentException("A supply container is missing its inventory data.");
         BlockEntity copy;
         try {
             copy = BlockEntity.createFromNbt(VesselTransfer.position(arrival.bounds(), index), state,

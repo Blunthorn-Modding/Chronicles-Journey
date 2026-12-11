@@ -8,11 +8,10 @@ import java.util.ArrayList;
 import java.util.IdentityHashMap;
 import java.util.Map;
 import java.util.random.RandomGenerator;
-import net.minecraft.block.BlockState;
+import net.minecraft.block.Block;
 import net.minecraft.block.Blocks;
 import net.minecraft.entity.EntityType;
 import net.minecraft.entity.decoration.DisplayEntity.BlockDisplayEntity;
-import net.minecraft.registry.tag.BlockTags;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.world.ServerWorld;
 import net.minecraft.storage.WriteView;
@@ -77,9 +76,8 @@ final class StormDebris {
                     var edge = new BlockPos(x, y, z);
                     for (int distance = 0; distance < depth; distance++) {
                         var pos = edge.offset(side.getOpposite(), distance);
-                        var block = world.getBlockState(pos);
-                        if (block.isAir()) continue;
-                        if (breakable(block)) faces.add(new Face(pos, side));
+                        if (world.getBlockState(pos).getCollisionShape(world, pos).isEmpty()) continue;
+                        faces.add(new Face(pos, side));
                         break;
                     }
                 }
@@ -171,12 +169,10 @@ final class StormDebris {
     }
 
     private static boolean breakHullBlock(ServerWorld world, AreaBounds bounds, BlockPos pos) {
-        return contains(bounds, pos) && breakable(world.getBlockState(pos)) && world.getBlockEntity(pos) == null
-                && world.breakBlock(pos, false);
-    }
-
-    private static boolean breakable(BlockState block) {
-        return block.isIn(BlockTags.PLANKS) || block.isIn(BlockTags.LOGS) || block.isOf(Blocks.GLASS);
+        if (!contains(bounds, pos) || world.getBlockState(pos).isAir()) return false;
+        // Suppress vanilla container scattering as well as block drops. Cargo in the blast is lost.
+        return world.setBlockState(pos, Blocks.AIR.getDefaultState(),
+                Block.NOTIFY_ALL | Block.SKIP_DROPS | Block.SKIP_BLOCK_ENTITY_REPLACED_CALLBACK);
     }
 
     private static final class Rock extends BlockDisplayEntity {
