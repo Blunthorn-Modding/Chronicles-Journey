@@ -38,21 +38,16 @@ record RouteDanger(Level level, int chance, boolean unknown) {
     }
 
     enum Incident {
-        QUIET("Quiet crossing", "", 0, 1),
-        THUNDERSTORM("Thunderstorm", "A thunderstorm gathers around the ship.", 0.6F, 1.15F),
-        ELECTRICAL_STORM("Electrical storm", "Thunder cracks across the deck.", 0.8F, 0.9F),
-        SEVERE_STORM("Severe storm", "A severe storm rolls over the ship.", 1.0F, 0.7F);
+        QUIET("Quiet crossing", ""),
+        THUNDERSTORM("Thunderstorm", "A thunderstorm gathers around the ship."),
+        ELECTRICAL_STORM("Electrical storm", "Thunder cracks across the deck."),
+        SEVERE_STORM("Severe storm", "A severe storm rolls over the ship.");
 
         final String label;
         final String cue;
-        final float volume;
-        final float pitch;
-
-        Incident(String label, String cue, float volume, float pitch) {
+        Incident(String label, String cue) {
             this.label = label;
             this.cue = cue;
-            this.volume = volume;
-            this.pitch = pitch;
         }
     }
 }

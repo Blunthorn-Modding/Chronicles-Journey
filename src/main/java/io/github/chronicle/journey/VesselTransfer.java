@@ -208,7 +208,7 @@ final class VesselTransfer {
         if (next == TransferJournal.Stage.COMPLETE && draft.transit() != null) {
             var underway = journal.enterTransit(id, JourneyTransit.now(server) + JourneyTransit.duration(draft.incident()));
             release(server);
-            JourneyTransit.weather(server, landing, underway, true);
+            JourneyTransit.tellCrew(server, underway, underway.incident().cue + " Stay aboard while the ship rides it out.");
             return underway;
         }
         var completed = journal.advance(id, draft.stage(), next);

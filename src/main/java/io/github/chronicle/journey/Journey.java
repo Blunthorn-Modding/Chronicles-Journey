@@ -444,6 +444,15 @@ public final class Journey implements ModInitializer {
         return hold != null && hold.travelers().contains(id);
     }
 
+    public static boolean isTransitWorld(ServerWorld world) {
+        return JourneyTransit.WORLD.equals(world.getRegistryKey().getValue().toString()) && JOURNALS.containsKey(world.getServer());
+    }
+
+    public static boolean isTransitStorm(ServerWorld world) {
+        var server = world.getServer();
+        return JOURNALS.get(server).transitStormAt(JourneyTransit.now(server));
+    }
+
     public static boolean holdsTransferCell(ServerWorld world, BlockPos pos) {
         var hold = ADMISSION_HOLDS.get(world.getServer());
         if (hold == null) return false;

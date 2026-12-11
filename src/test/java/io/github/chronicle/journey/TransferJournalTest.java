@@ -226,6 +226,8 @@ final class TransferJournalTest {
         assertEquals(underway, reopened.current());
         assertFalse(reopened.pendingCommit());
         assertTrue(reopened.inTransit());
+        assertTrue(reopened.transitStormAt(799));
+        assertFalse(reopened.transitStormAt(800));
         assertEquals(List.of("dock"), reopened.current().visited());
         assertThrows(IllegalStateException.class, reopened::requireEmpty);
         var finalLeg = new VesselInspection.Result(transitAfter, voyage.landingBefore(), voyage.landingAfter(), 1, 1);
@@ -234,6 +236,7 @@ final class TransferJournalTest {
         assertEquals(draft.id(), last.id());
         assertEquals(storm.incident(), last.incident());
         assertTrue(last.stores().isEmpty());
+        assertFalse(reopened.transitStormAt(799));
         reopened.advance(draft.id(), TransferJournal.Stage.PLACING, TransferJournal.Stage.ARRIVING);
         reopened.advance(draft.id(), TransferJournal.Stage.ARRIVING, TransferJournal.Stage.RETIRING);
         assertEquals(List.of("dock", "island"), reopened.advance(draft.id(), TransferJournal.Stage.RETIRING, TransferJournal.Stage.COMPLETE).visited());

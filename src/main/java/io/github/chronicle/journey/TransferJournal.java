@@ -165,6 +165,8 @@ final class TransferJournal {
 
     boolean inTransit() { return state != null && state.stage() == Stage.IN_TRANSIT; }
 
+    boolean transitStormAt(long time) { return inTransit() && time < state.transit().readyAt(); }
+
     Prepared requirePrepared(UUID id) throws IOException {
         if (current() == null || !state.id().equals(id)) {
             throw new IllegalStateException("No prepared transfer matches " + id + ".");

@@ -8,11 +8,7 @@ import java.io.IOException;
 import java.util.ArrayList;
 import java.util.IdentityHashMap;
 import java.util.Map;
-import net.minecraft.particle.ParticleTypes;
 import net.minecraft.server.MinecraftServer;
-import net.minecraft.server.world.ServerWorld;
-import net.minecraft.sound.SoundCategory;
-import net.minecraft.sound.SoundEvents;
 import net.minecraft.text.Text;
 
 /** Runs the live encounter between two moves in the same journalled passenger passage. */
@@ -105,12 +101,7 @@ final class JourneyTransit {
         TransferJournal.Prepared passage = null;
         try {
             passage = journal.current();
-            if (now(server) < passage.transit().readyAt()) {
-                var world = VesselInspection.loadedWorld(server, passage.landingAfter().bounds());
-                weather(server, world, passage, false);
-                clear(server);
-                return;
-            }
+            if (journal.transitStormAt(now(server))) return;
             finish(server, journal, passage);
         } catch (IOException | IllegalArgumentException | IllegalStateException | CommandSyntaxException failure) {
             String message = JourneyNavigation.message(failure);
@@ -129,17 +120,4 @@ final class JourneyTransit {
         }
     }
 
-    static void weather(MinecraftServer server, ServerWorld world, TransferJournal.Prepared passage, boolean begins) {
-        var incident = passage.incident();
-        for (var id : passage.passengers().travelerIds()) {
-            var player = server.getPlayerManager().getPlayer(id);
-            if (player == null || player.getEntityWorld() != world) continue;
-            if (begins) player.sendMessage(Text.literal(incident.cue + " Stay aboard while the ship rides it out."), false);
-            if (begins || server.getTicks() % 80 == 0) {
-                player.playSoundToPlayer(SoundEvents.ENTITY_LIGHTNING_BOLT_THUNDER, SoundCategory.WEATHER, incident.volume, incident.pitch);
-            }
-            world.spawnParticles(player, ParticleTypes.RAIN, false, false, player.getX(), player.getY() + 2, player.getZ(),
-                    32, 2, 1, 2, 0.1);
-        }
-    }
 }
