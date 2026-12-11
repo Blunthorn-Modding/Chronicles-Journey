@@ -99,7 +99,7 @@ final class JourneyTransit {
             passage = journal.current();
             long clock = now(server);
             if (journal.transitStormAt(clock)) {
-                StormLightning.strikeIfDue(server, journal, passage, clock, ThreadLocalRandom.current());
+                StormLightning.tick(server, journal, passage, clock, ThreadLocalRandom.current());
                 clear(server);
                 return;
             }

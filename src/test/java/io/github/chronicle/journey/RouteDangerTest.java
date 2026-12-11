@@ -3,28 +3,53 @@ package io.github.chronicle.journey;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 import java.util.random.RandomGenerator;
+import java.util.stream.IntStream;
+import net.minecraft.util.math.Vec3d;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 final class RouteDangerTest {
     @Test
-    void stormSchedulesOneToFiveSpacedStrikesBeforeTheWeatherClears() {
-        var storm = RouteDanger.Incident.SEVERE_STORM;
+    void stormRollsOncePerTravelerAndCanScheduleTheWholeCrew() {
+        var storm = RouteDanger.Incident.THUNDERSTORM;
         long start = 1_000;
-        var one = StormLightning.schedule(storm, start, rolls(99, 0));
-        var five = StormLightning.schedule(storm, start, rolls(0, 0));
-        assertEquals(1, one.size());
-        assertEquals(5, five.size());
-        assertEquals(start + 240, five.getFirst());
-        assertEquals(List.of(), StormLightning.schedule(RouteDanger.Incident.QUIET, start, rolls(0, 0)));
-        for (int i = 1; i < five.size(); i++) {
-            org.junit.jupiter.api.Assertions.assertTrue(five.get(i) - five.get(i - 1) >= 100);
+        var crew = IntStream.range(0, PassengerManifest.MAX_CREW)
+                .mapToObj(index -> new PassengerManifest.Traveler(new UUID(0, index), Vec3d.ZERO)).toList();
+        assertEquals(List.of(), StormLightning.schedule(storm, start, crew, rolls(65, 0)));
+        assertEquals(List.of(), StormLightning.schedule(RouteDanger.Incident.QUIET, start, crew, rolls(0, 0)));
+        var all = StormLightning.schedule(storm, start, crew, rolls(64, 0));
+        assertEquals(crew.stream().map(PassengerManifest.Traveler::id).toList(), all.stream().map(StormLightning.Strike::traveler).toList());
+        assertEquals(start + 240, all.getFirst().at());
+        for (int i = 1; i < all.size(); i++) {
+            assertTrue(all.get(i).at() - all.get(i - 1).at() >= 20);
         }
-        org.junit.jupiter.api.Assertions.assertTrue(five.getLast() < start + storm.durationTicks - 400);
+        assertTrue(all.getLast().at() < start + storm.durationTicks - 400);
+        var alternating = new RandomGenerator() {
+            private int roll;
+            @Override public long nextLong() { throw new AssertionError("Expected a bounded roll"); }
+            @Override public int nextInt(int bound) { return bound == 100 && roll++ % 2 == 0 ? 99 : 0; }
+        };
+        assertEquals(List.of(crew.get(1).id(), crew.get(3).id()), StormLightning.schedule(storm, start,
+                crew.subList(0, 4), alternating).stream().map(StormLightning.Strike::traveler).toList());
+    }
+
+    @Test
+    void strongerStormsProduceMoreNearbySkyBolts() {
+        long regular = skyBolts(RouteDanger.Incident.THUNDERSTORM);
+        long electrical = skyBolts(RouteDanger.Incident.ELECTRICAL_STORM);
+        long severe = skyBolts(RouteDanger.Incident.SEVERE_STORM);
+        assertEquals(0, skyBolts(RouteDanger.Incident.QUIET));
+        assertTrue(regular > 0 && regular < electrical && electrical < severe);
+    }
+
+    private static long skyBolts(RouteDanger.Incident storm) {
+        return IntStream.range(0, 80).filter(second -> StormLightning.skyStrikeDue(storm, second * 20L, 23L)).count();
     }
 
     @Test

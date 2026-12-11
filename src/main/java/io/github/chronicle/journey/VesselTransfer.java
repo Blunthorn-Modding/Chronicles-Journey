@@ -214,7 +214,7 @@ final class VesselTransfer {
             long start = JourneyTransit.now(server);
             var incident = draft.incident();
             var underway = journal.enterTransit(id, start + incident.durationTicks,
-                    StormLightning.schedule(incident, start, ThreadLocalRandom.current()));
+                    StormLightning.schedule(incident, start, draft.passengers().travelers(), ThreadLocalRandom.current()));
             release(server);
             JourneyTransit.tellCrew(server, underway, underway.incident().cue + " Stay aboard while the ship rides it out.");
             return underway;

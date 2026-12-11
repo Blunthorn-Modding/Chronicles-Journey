@@ -221,7 +221,22 @@ final class TransferJournalTest {
         journal.advance(draft.id(), TransferJournal.Stage.PLACING, TransferJournal.Stage.ARRIVING);
         journal.advance(draft.id(), TransferJournal.Stage.ARRIVING, TransferJournal.Stage.RETIRING);
         assertThrows(IllegalStateException.class, () -> journal.advance(draft.id(), TransferJournal.Stage.RETIRING, TransferJournal.Stage.COMPLETE));
-        var underway = journal.enterTransit(draft.id(), 800, List.of(600L, 700L));
+        var targetedStrike = new StormLightning.Strike(600, sailor);
+        var legacyStrike = new StormLightning.Strike(700, null);
+        var underway = journal.enterTransit(draft.id(), 800, List.of(targetedStrike, legacyStrike));
+        byte[] current = Files.readAllBytes(path);
+        // Schema 9 stored only due times and the consumed count. Model a save after the first bolt.
+        int strikeDataLength = 1 + (Long.BYTES + 1 + 2 * Long.BYTES) + (Long.BYTES + 1) + 1;
+        int strikesOffset = current.length - 32 - strikeDataLength;
+        byte[] oldBody = ByteBuffer.allocate(strikesOffset + 2 + 2 * Long.BYTES)
+                .put(current, 0, strikesOffset).put((byte) 2).putLong(600).putLong(700).put((byte) 1).array();
+        ByteBuffer.wrap(oldBody).putInt(Integer.BYTES, 9);
+        Path legacy = directory.resolve("schema-9-transit.bin");
+        Files.write(legacy, ByteBuffer.allocate(oldBody.length + 32).put(oldBody)
+                .put(HexFormat.of().parseHex(TransferJournal.fingerprint(oldBody))).array());
+        var oldSave = TransferJournal.open(legacy).current();
+        assertEquals(800, oldSave.transit().readyAt());
+        assertEquals(legacyStrike, oldSave.transit().nextStrike());
         var reopened = TransferJournal.open(path);
         assertEquals(underway, reopened.current());
         assertFalse(reopened.pendingCommit());
@@ -230,11 +245,12 @@ final class TransferJournalTest {
         assertFalse(reopened.transitStormAt(800));
         assertEquals(List.of("dock"), reopened.current().visited());
         assertThrows(IllegalStateException.class, reopened::requireEmpty);
-        assertThrows(IllegalStateException.class, () -> reopened.claimStrike(draft.id(), 600, 599));
-        reopened.claimStrike(draft.id(), 600, 600);
-        assertThrows(IllegalStateException.class, () -> reopened.claimStrike(draft.id(), 600, 601));
-        assertEquals(700, TransferJournal.open(path).current().transit().nextStrikeAt());
-        assertThrows(IllegalStateException.class, () -> reopened.claimStrike(draft.id(), 700, 800));
+        assertThrows(IllegalStateException.class, () -> reopened.claimStrike(draft.id(), targetedStrike, 599));
+        assertThrows(IllegalStateException.class, () -> reopened.claimStrike(draft.id(), new StormLightning.Strike(600, ashore), 600));
+        reopened.claimStrike(draft.id(), targetedStrike, 600);
+        assertThrows(IllegalStateException.class, () -> reopened.claimStrike(draft.id(), targetedStrike, 601));
+        assertEquals(legacyStrike, TransferJournal.open(path).current().transit().nextStrike());
+        assertThrows(IllegalStateException.class, () -> reopened.claimStrike(draft.id(), legacyStrike, 800));
         var finalLeg = new VesselInspection.Result(transitAfter, voyage.landingBefore(), voyage.landingAfter(), 1, 1);
         assertThrows(IllegalStateException.class, () -> reopened.departTransit(draft.id(), 799, finalLeg, manifest));
         var last = reopened.departTransit(draft.id(), 800, finalLeg, manifest);
