@@ -28,6 +28,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.stream.Collectors;
 import net.fabricmc.api.ModInitializer;
 import net.fabricmc.fabric.api.command.v2.CommandRegistrationCallback;
+import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
 import net.minecraft.command.CommandSource;
 import net.minecraft.command.argument.BlockPosArgumentType;
 import net.minecraft.command.argument.UuidArgumentType;
@@ -62,12 +63,14 @@ public final class Journey implements ModInitializer {
         JourneyUi.register();
         if (PackagedScenarios.selected().filter(SCENARIO::equals).isEmpty()) return;
         JourneyNavigation.register();
+        ServerTickEvents.END_SERVER_TICK.register(server -> JourneyTransit.tick(server, JOURNALS.get(server)));
         CampaignRuntimeLifecycle.onLoad(Journey::load);
         CampaignRuntimeLifecycle.onClose(server -> {
             SETUPS.remove(server);
             JOURNALS.remove(server);
             CLUE_PROGRESS.remove(server);
             ADMISSION_HOLDS.remove(server);
+            JourneyTransit.clear(server);
         });
         CommandRegistrationCallback.EVENT.register((dispatcher, registryAccess, environment) -> {
             var transfer = literal("transfer").requires(Journey::operator)
@@ -112,7 +115,7 @@ public final class Journey implements ModInitializer {
             var config = requireSetup(server).config();
             if (config.vessel() != null) {
                 var journal = requireJournal(server);
-                if (journal.pendingCommit()) feedback(source, config.vessel().name() + " is in passage.");
+                if (journal.pendingCommit() || journal.inTransit()) feedback(source, config.vessel().name() + " is in passage.");
                 else {
                     var dock = registeredDock(server, config);
                     feedback(source, config.vessel().name() + " is docked at " + config.destinations().get(dock.destination()).label() + ".");
@@ -186,6 +189,7 @@ public final class Journey implements ModInitializer {
                 passengers.requireBoardingPolicy(config.allowAshore());
             }
             var evidence = inspect(server, config, selectedRoute, bounds, passengers);
+            if (passengers != null) JourneyTransit.emptyFootprint(server, selectedRoute.danger(), evidence);
             var components = config.requiredComponents();
             if (journal == null) {
                 feedback(source, evidence.summary());
@@ -227,7 +231,11 @@ public final class Journey implements ModInitializer {
     }
 
     static VesselRegistration.Dock registeredDock(MinecraftServer server, JourneyConfig config) throws IOException {
-        return VesselRegistration.current(config, AuthoringRuntime.get(server).service().state().sites(), requireJournal(server).current());
+        var journal = requireJournal(server);
+        var passage = journal.current();
+        if (journal.inTransit()) throw new IllegalStateException(JourneyTransit.status(server, passage));
+        if (journal.pendingCommit()) throw new IllegalStateException("The ship is completing a Journey transfer checkpoint.");
+        return VesselRegistration.current(config, AuthoringRuntime.get(server).service().state().sites(), passage);
     }
 
     private static AreaBounds sourceBounds(MinecraftServer server, JourneyConfig config, JourneyConfig.Route route, String region)
@@ -366,15 +374,17 @@ public final class Journey implements ModInitializer {
         try {
             var journal = requireJournal(server);
             var draft = journal.requirePrepared(id);
-            var passengers = completePassage(source, journal, draft);
-            return feedback(source, "Journey passage complete: " + id + ". Aboard: " + passengers.travelers().size()
+            var completed = completePassage(source, journal, draft);
+            var passengers = completed.passengers();
+            String result = completed.stage() == TransferJournal.Stage.IN_TRANSIT ? "Journey vessel is underway: " : "Journey passage complete: ";
+            return feedback(source, result + id + ". Aboard: " + passengers.travelers().size()
                     + ". Stayed ashore: " + passengers.ashore().size() + ".");
         } catch (IOException | IllegalArgumentException | IllegalStateException | CommandSyntaxException failure) {
             return failure(source, failure);
         }
     }
 
-    static PassengerManifest completePassage(ServerCommandSource source, TransferJournal journal, TransferJournal.Prepared draft)
+    static TransferJournal.Prepared completePassage(ServerCommandSource source, TransferJournal journal, TransferJournal.Prepared draft)
             throws IOException, CommandSyntaxException {
         var server = source.getServer();
         VesselTransfer.requirePassengerPilot(server);
@@ -384,13 +394,14 @@ public final class Journey implements ModInitializer {
         var verified = verifyDraft(server, draft);
         var live = verified.evidence();
         VesselTransfer.validateSupported(server, live.source(), live.landingBefore(), live.landingAfter());
+        var transit = JourneyTransit.plan(server, verified.danger(), live);
         server.getPlayerManager().saveAllPlayerData();
         PassengerTravel.requireSaved(server, passengers, draft.source().bounds());
         var id = draft.id();
-        draft = journal.commit(id, live, verified.danger());
+        draft = journal.commit(id, live, verified.danger(), transit);
         VesselTransfer.reserve(server, draft);
         while (draft.stage().committed()) draft = VesselTransfer.resume(server, journal, id);
-        return passengers;
+        return draft;
     }
 
     static void requireDepartureAuthority(ServerCommandSource source, JourneyConfig config, PassengerManifest passengers) {
@@ -406,11 +417,15 @@ public final class Journey implements ModInitializer {
     private static int resume(ServerCommandSource source, UUID id) {
         try {
             var server = source.getServer();
-            var updated = VesselTransfer.resume(server, requireJournal(server), id);
+            var journal = requireJournal(server);
+            var passage = journal.requirePrepared(id);
+            var updated = passage.stage() == TransferJournal.Stage.IN_TRANSIT
+                    ? JourneyTransit.finish(server, journal, passage) : VesselTransfer.resume(server, journal, id);
             return switch (updated.stage()) {
                 case ARRIVING -> feedback(source, "Journey destination saved: " + id + ". Travelers may reconnect. Resume to move them aboard.");
                 case RETIRING -> feedback(source, (updated.passengers() == null ? "Journey destination saved: " : "Journey passengers saved: ")
                         + id + ". Resume to retire the source.");
+                case IN_TRANSIT -> feedback(source, "Journey vessel is underway: " + id + ". " + JourneyTransit.status(server, updated));
                 case COMPLETE -> feedback(source, "Journey vessel transfer complete: " + id + ".");
                 default -> throw new IllegalStateException("Unexpected Journey checkpoint: " + updated.stage() + ".");
             };
@@ -463,6 +478,10 @@ public final class Journey implements ModInitializer {
         try {
             var draft = requireJournal(source.getServer()).current();
             if (draft == null) return feedback(source, "No Journey transfer is prepared.");
+            if (draft.stage() == TransferJournal.Stage.IN_TRANSIT) {
+                return feedback(source, "Journey passage " + draft.id() + ". " + JourneyTransit.status(source.getServer(), draft)
+                        + incidentStatus(source, draft));
+            }
             if (draft.stage() == TransferJournal.Stage.COMPLETE || draft.stage() == TransferJournal.Stage.DISCARDED) {
                 var location = draft.stage() == TransferJournal.Stage.COMPLETE ? draft.landingAfter().bounds() : draft.source().bounds();
                 return feedback(source, "Journey vessel is docked in " + location.dimension() + " at " + location.min() + "."

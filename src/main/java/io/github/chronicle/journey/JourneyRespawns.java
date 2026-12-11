@@ -9,6 +9,7 @@ import net.minecraft.block.Blocks;
 import net.minecraft.registry.RegistryKey;
 import net.minecraft.registry.RegistryKeys;
 import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.network.ServerPlayerEntity;
 import net.minecraft.server.world.ServerWorld;
 import net.minecraft.util.Identifier;
 import net.minecraft.util.math.BlockPos;
@@ -19,8 +20,8 @@ public final class JourneyRespawns {
     private JourneyRespawns() {}
 
     /** Returns a ship destination, or {@code null} when the Core binding is not attached to this vessel. */
-    public static AuthoringSite.Location resolve(MinecraftServer server, SpawnBinding binding, boolean manual) {
-        var destination = shipPoint(server, binding);
+    public static AuthoringSite.Location resolve(MinecraftServer server, SpawnBinding binding, boolean manual, ServerPlayerEntity player) {
+        var destination = shipPoint(server, binding, player);
         if (destination == null) return null;
         if (manual && !binding.equals(SpawnAuthoring.service(server).state().bindings().get(binding.purpose()))) {
             throw new IllegalStateException("Spawn policy is stale; assign the current purpose again.");
@@ -33,9 +34,9 @@ public final class JourneyRespawns {
         return destination;
     }
 
-    private static AuthoringSite.Location shipPoint(MinecraftServer server, SpawnBinding binding) {
+    private static AuthoringSite.Location shipPoint(MinecraftServer server, SpawnBinding binding, ServerPlayerEntity player) {
         try {
-            return VesselSites.shipPoint(server, binding);
+            return VesselSites.shipPoint(server, binding, player.getUuid());
         } catch (IOException exception) {
             throw new IllegalStateException("Could not resolve the ship respawn Point.", exception);
         }

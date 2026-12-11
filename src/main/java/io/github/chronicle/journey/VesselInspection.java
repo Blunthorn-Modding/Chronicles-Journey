@@ -56,6 +56,12 @@ final class VesselInspection {
             throw new IllegalArgumentException("Choose a vessel Region in the route's source world.");
         }
         AreaBounds target = translate(source, point(from, sites), point(to, sites));
+        return inspect(server, source, target, travelers);
+    }
+
+    static Result inspect(MinecraftServer server, AreaBounds source, AreaBounds target, Set<UUID> travelers) {
+        if (!server.isOnThread()) throw new IllegalStateException("Vessel inspection requires the server thread.");
+        if (overlaps(source, target)) throw new IllegalStateException("Transfer footprints overlap.");
         VesselTransfer.requireUnbound(server, source, target);
         ServerWorld sourceWorld = loadedWorld(server, source);
         ServerWorld targetWorld = loadedWorld(server, target);
@@ -117,6 +123,44 @@ final class VesselInspection {
         }
         if (blocks == 0) throw new IllegalStateException("Vessel Region contains no blocks.");
         return new Result(snapshot(source, sourceCells), snapshot(target, beforeCells), snapshot(target, afterCells), blocks, blockEntities);
+    }
+
+    static AreaSnapshot emptyLanding(MinecraftServer server, AreaBounds bounds) {
+        ServerWorld world = loadedWorld(server, bounds);
+        AreaWorldPolicies.validate(server, bounds);
+        requireVacantOfEntities(world, bounds, "Transit footprint");
+        var cells = new ArrayList<AreaCell>(bounds.cells());
+        var states = new LinkedHashMap<BlockState, AreaCell>();
+        for (int i = 0; i < bounds.cells(); i++) {
+            BlockPos pos = VesselTransfer.position(bounds, i);
+            BlockState state = world.getBlockState(pos);
+            if (!state.isAir() || world.getBlockEntity(pos) != null) {
+                throw new IllegalStateException("Transit footprint is occupied at " + pos.toShortString() + ".");
+            }
+            cells.add(states.computeIfAbsent(state, air -> new AreaCell(encode(server, air), null)));
+        }
+        return snapshot(bounds, cells);
+    }
+
+    /** Project the already charged cargo onto another empty footprint using the native block entity codec. */
+    static AreaSnapshot retarget(MinecraftServer server, Result live, AreaSnapshot empty) {
+        var world = loadedWorld(server, empty.bounds());
+        var charged = live.landingAfter();
+        var cells = new ArrayList<AreaCell>(charged.cells());
+        for (int i = 0; i < charged.cells(); i++) {
+            var cell = charged.cell(i);
+            if (live.landingBefore().cell(i).equals(cell)) {
+                cells.add(empty.cell(i));
+            } else if (cell.blockEntityNbt() == null) {
+                cells.add(cell);
+            } else {
+                var pos = VesselTransfer.position(empty.bounds(), i);
+                var nbt = readBlockEntity(cell, pos);
+                verifyReconstruction(world, VesselTransfer.decode(server, cell), nbt, pos);
+                cells.add(new AreaCell(cell.blockStateJson(), nbt.toString()));
+            }
+        }
+        return snapshot(empty.bounds(), cells);
     }
 
     private static boolean hasOnboardSignSupport(ServerWorld world, Box hull, BlockPos pos, BlockState state) {

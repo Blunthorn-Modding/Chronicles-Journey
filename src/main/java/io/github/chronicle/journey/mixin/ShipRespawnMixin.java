@@ -7,6 +7,7 @@ import io.github.chronicle.core.server.AutomaticPlayerSpawns;
 import io.github.chronicle.core.spawn.SpawnBinding;
 import io.github.chronicle.journey.JourneyRespawns;
 import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.network.ServerPlayerEntity;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 
@@ -18,8 +19,9 @@ abstract class ShipRespawnMixin {
             at = @At(value = "INVOKE", remap = false,
                     target = "Lio/github/chronicle/core/server/SpawnAuthoring;safePolicyDestination"))
     private static AuthoringSite.Location journey$resolveManualShipRespawn(MinecraftServer server, SpawnBinding binding,
-                                                                            Operation<AuthoringSite.Location> original) {
-        var destination = JourneyRespawns.resolve(server, binding, true);
+                                                                            Operation<AuthoringSite.Location> original,
+                                                                            ServerPlayerEntity player) {
+        var destination = JourneyRespawns.resolve(server, binding, true, player);
         return destination == null ? original.call(server, binding) : destination;
     }
 
@@ -28,8 +30,9 @@ abstract class ShipRespawnMixin {
             at = @At(value = "INVOKE", remap = false,
                     target = "Lio/github/chronicle/core/server/SpawnAuthoring;safePinnedDestination"))
     private static AuthoringSite.Location journey$resolveRoleShipRespawn(MinecraftServer server, SpawnBinding binding,
-                                                                          Operation<AuthoringSite.Location> original) {
-        var destination = JourneyRespawns.resolve(server, binding, false);
+                                                                          Operation<AuthoringSite.Location> original,
+                                                                          ServerPlayerEntity player) {
+        var destination = JourneyRespawns.resolve(server, binding, false, player);
         return destination == null ? original.call(server, binding) : destination;
     }
 }

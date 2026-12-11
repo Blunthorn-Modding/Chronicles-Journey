@@ -63,9 +63,11 @@ final class JourneyNavigation {
         try {
             var setup = Journey.requireSetup(server);
             if (setup.config().vessel() == null) return false;
-            var dock = Journey.registeredDock(server, setup.config());
-            if (VesselInspection.loadedWorld(server, dock.bounds()) != player.getEntityWorld()
-                    || !VesselInspection.box(dock.bounds()).contains(Vec3d.ofCenter(table))
+            var journal = Journey.requireJournal(server);
+            var bounds = journal.inTransit() ? journal.current().landingAfter().bounds()
+                    : Journey.registeredDock(server, setup.config()).bounds();
+            if (VesselInspection.loadedWorld(server, bounds) != player.getEntityWorld()
+                    || !VesselInspection.box(bounds).contains(Vec3d.ofCenter(table))
                     || player.getEyePos().squaredDistanceTo(Vec3d.ofCenter(table)) > 36) return false;
             var previous = CHARTS.get(player.networkHandler);
             if (previous != null && server.getTicks() - previous.lastRequest < 5) return true;
@@ -119,9 +121,10 @@ final class JourneyNavigation {
                         if (!reviewed.equals(proof)) throw new IllegalStateException("The ship, supplies or route changed. Review the updated passage.");
                         var confirmed = candidate;
                         candidate = null;
-                        complete(server, player, setup, route, confirmed);
+                        var passage = complete(server, player, setup, route, confirmed);
                         chart.selected = "";
-                        notice = "Arrived at " + setup.config().destinations().get(route.to()).label() + ".";
+                        notice = passage.stage() == TransferJournal.Stage.IN_TRANSIT ? JourneyTransit.status(server, passage)
+                                : "Arrived at " + setup.config().destinations().get(route.to()).label() + ".";
                         player.sendMessage(Text.literal(notice), false);
                     }
                 }
@@ -134,12 +137,12 @@ final class JourneyNavigation {
         sendChart(server, player, chart, false, notice, candidate);
     }
 
-    private static void complete(MinecraftServer server, ServerPlayerEntity player, Journey.Setup setup, JourneyConfig.Route route,
+    private static TransferJournal.Prepared complete(MinecraftServer server, ServerPlayerEntity player, Journey.Setup setup, JourneyConfig.Route route,
                                  Preview preview) throws IOException, CommandSyntaxException {
         var journal = Journey.requireJournal(server);
         var draft = Journey.prepare(journal, setup, route, preview.quote, preview.stores, preview.manifest);
         try {
-            Journey.completePassage(player.getCommandSource(), journal, draft);
+            return Journey.completePassage(player.getCommandSource(), journal, draft);
         } catch (IOException | CommandSyntaxException | IllegalArgumentException | IllegalStateException failure) {
             // A review can be retried after a pre-commit failure. Committed evidence stays reserved for recovery.
             try {
@@ -216,6 +219,7 @@ final class JourneyNavigation {
             VesselTransfer.requirePassengerPilot(server);
             Journey.requireDepartureAuthority(player.getCommandSource(), config, manifest);
             Journey.requireJournal(server).requireEmpty();
+            JourneyTransit.emptyFootprint(server, route.danger(), evidence);
             VesselTransfer.validateSupported(server, evidence.source(), evidence.landingBefore(), quote.evidence().landingAfter());
             problem = "";
         } catch (IllegalArgumentException | IllegalStateException | IOException failure) {

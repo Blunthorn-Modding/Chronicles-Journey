@@ -104,8 +104,8 @@ final class TransferJournalTest {
         var draft = journal.prepare("voyage", CONFIG_HASH, evidence(), 0);
         journal.advance(draft.id(), TransferJournal.Stage.PREPARED, TransferJournal.Stage.PLACING);
         byte[] current = Files.readAllBytes(path);
-        // Strip counted stores, flags, visits and the empty UTF outcome. Schema 3 ended with one int.
-        int snapshotsEnd = current.length - 32 - 10;
+        // Strip counted stores, flags, visits, the empty UTF outcome and absent transit. Schema 3 ended with one int.
+        int snapshotsEnd = current.length - 32 - 11;
         int bodyLength = snapshotsEnd + Integer.BYTES;
         byte[] body = ByteBuffer.allocate(bodyLength).put(Arrays.copyOf(current, snapshotsEnd)).putInt(0).array();
         ByteBuffer.wrap(body).putInt(Integer.BYTES, 3);
@@ -169,7 +169,7 @@ final class TransferJournalTest {
         journal.advance(draft.id(), TransferJournal.Stage.RETIRING, TransferJournal.Stage.COMPLETE);
         byte[] current = Files.readAllBytes(path);
         // Schema 5 ends after the leg. Remove the visit count and its two length-prefixed ASCII IDs.
-        byte[] oldBody = Arrays.copyOf(current, current.length - 32 - 2 - 1 - (2 + "sky_dock".length()) - (2 + "isles".length()));
+        byte[] oldBody = Arrays.copyOf(current, current.length - 32 - 3 - 1 - (2 + "sky_dock".length()) - (2 + "isles".length()));
         ByteBuffer.wrap(oldBody).putInt(Integer.BYTES, 5);
         Files.write(path, ByteBuffer.allocate(oldBody.length + 32).put(oldBody)
                 .put(HexFormat.of().parseHex(TransferJournal.fingerprint(oldBody))).array());
@@ -198,6 +198,45 @@ final class TransferJournalTest {
             stage = next;
         }
         assertEquals(committed.incident(), TransferJournal.open(path).current().incident());
+    }
+
+    @Test
+    void stormPassageUsesOneIdAndReopensWithItsLiveTransitDeadline() throws IOException {
+        Path path = directory.resolve("journey-transfer.bin");
+        var journal = TransferJournal.open(path);
+        var voyage = evidence(3);
+        var sailor = new UUID(0, 1);
+        var ashore = new UUID(0, 2);
+        var manifest = new PassengerManifest(List.of(new PassengerManifest.Traveler(sailor, new Vec3d(0.5, 1, 0.5))), List.of(ashore));
+        var leg = new TransferJournal.Leg("dock", "island");
+        var draft = journal.prepare("voyage", CONFIG_HASH, voyage, List.of(0), manifest, leg, Set.of("dock", "island"));
+        var transitBounds = JourneyTransit.placedAt(voyage.source().bounds(), JourneyTransit.WORLD, new BlockPosition(0, 120, 0));
+        var air = List.of("{\"Name\":\"minecraft:air\"}");
+        var transitBefore = new AreaSnapshot(transitBounds, air, new int[3], Map.of());
+        var transitAfter = new AreaSnapshot(transitBounds, voyage.landingAfter().palette(), new int[] {1, 0, 0}, Map.of(0, "{id:\"minecraft:chest\"}"));
+        var firstLeg = new VesselInspection.Result(voyage.source(), transitBefore, transitAfter, 1, 1);
+        var storm = journal.commit(draft.id(), voyage, new RouteDanger(RouteDanger.Level.LOW, 100, true), firstLeg);
+        assertEquals(transitBounds, storm.landingAfter().bounds());
+        assertEquals(voyage.landingAfter().bounds(), storm.transit().destination());
+        journal.advance(draft.id(), TransferJournal.Stage.PLACING, TransferJournal.Stage.ARRIVING);
+        journal.advance(draft.id(), TransferJournal.Stage.ARRIVING, TransferJournal.Stage.RETIRING);
+        assertThrows(IllegalStateException.class, () -> journal.advance(draft.id(), TransferJournal.Stage.RETIRING, TransferJournal.Stage.COMPLETE));
+        var underway = journal.enterTransit(draft.id(), 800);
+        var reopened = TransferJournal.open(path);
+        assertEquals(underway, reopened.current());
+        assertFalse(reopened.pendingCommit());
+        assertTrue(reopened.inTransit());
+        assertEquals(List.of("dock"), reopened.current().visited());
+        assertThrows(IllegalStateException.class, reopened::requireEmpty);
+        var finalLeg = new VesselInspection.Result(transitAfter, voyage.landingBefore(), voyage.landingAfter(), 1, 1);
+        assertThrows(IllegalStateException.class, () -> reopened.departTransit(draft.id(), 799, finalLeg, manifest));
+        var last = reopened.departTransit(draft.id(), 800, finalLeg, manifest);
+        assertEquals(draft.id(), last.id());
+        assertEquals(storm.incident(), last.incident());
+        assertTrue(last.stores().isEmpty());
+        reopened.advance(draft.id(), TransferJournal.Stage.PLACING, TransferJournal.Stage.ARRIVING);
+        reopened.advance(draft.id(), TransferJournal.Stage.ARRIVING, TransferJournal.Stage.RETIRING);
+        assertEquals(List.of("dock", "island"), reopened.advance(draft.id(), TransferJournal.Stage.RETIRING, TransferJournal.Stage.COMPLETE).visited());
     }
 
     @Test

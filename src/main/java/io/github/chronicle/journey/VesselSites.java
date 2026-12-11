@@ -126,7 +126,7 @@ final class VesselSites {
         }
     }
 
-    static AuthoringSite.Location shipPoint(MinecraftServer server, SpawnBinding binding) throws IOException {
+    static AuthoringSite.Location shipPoint(MinecraftServer server, SpawnBinding binding, java.util.UUID player) throws IOException {
         var config = Journey.activeConfig(server);
         if (config == null || config.vessel() == null) return null;
         for (var reference : config.vessel().respawnPoints()) {
@@ -136,7 +136,11 @@ final class VesselSites {
             var journal = Journey.requireJournal(server).current();
             if (journal != null && journal.stage().committed()) throw new IllegalStateException("The vessel is still in passage.");
             var sites = sites(server);
-            var bounds = VesselRegistration.current(config, sites, journal).bounds();
+            var bounds = journal != null && journal.stage() == TransferJournal.Stage.IN_TRANSIT ? journal.landingAfter().bounds()
+                    : VesselRegistration.current(config, sites, journal).bounds();
+            if (journal != null && journal.stage() == TransferJournal.Stage.IN_TRANSIT && !journal.passengers().travelerIds().contains(player)) {
+                throw new IllegalStateException("Only the traveling crew can respawn aboard the ship in transit.");
+            }
             return projectPoint(site(sites, reference, AuthoringSite.Location.class), reference, bounds);
         }
         return null;

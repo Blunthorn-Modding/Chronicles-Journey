@@ -26,14 +26,10 @@ import net.minecraft.block.BlockState;
 import net.minecraft.block.Blocks;
 import net.minecraft.block.entity.BlockEntity;
 import net.minecraft.nbt.StringNbtReader;
-import net.minecraft.particle.ParticleTypes;
 import net.minecraft.registry.Registries;
 import net.minecraft.registry.RegistryOps;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.world.ServerWorld;
-import net.minecraft.sound.SoundCategory;
-import net.minecraft.sound.SoundEvents;
-import net.minecraft.text.Text;
 import net.minecraft.util.WorldSavePath;
 import net.minecraft.util.math.BlockPos;
 import net.minecraft.util.math.Vec3d;
@@ -209,29 +205,28 @@ final class VesselTransfer {
         if (!server.saveAll(true, true, true)) throw new IOException("Minecraft did not confirm the Journey world save.");
         var next = placing ? (manifest == null ? TransferJournal.Stage.RETIRING : TransferJournal.Stage.ARRIVING)
                 : TransferJournal.Stage.COMPLETE;
+        if (next == TransferJournal.Stage.COMPLETE && draft.transit() != null) {
+            var underway = journal.enterTransit(id, JourneyTransit.now(server) + JourneyTransit.duration(draft.incident()));
+            release(server);
+            JourneyTransit.weather(server, landing, underway, true);
+            return underway;
+        }
         var completed = journal.advance(id, draft.stage(), next);
         if (next == TransferJournal.Stage.COMPLETE) {
-            RuntimeHolds.release(server, HOLD);
-            Journey.releaseAdmission(server);
-            announceIncident(server, landing, completed);
+            release(server);
+            if (manifest != null && JourneyTransit.WORLD.equals(origin.getRegistryKey().getValue().toString())) {
+                JourneyTransit.clear(server);
+                JourneyTransit.tellCrew(server, completed, "The storm has cleared and the ship has reached its destination.");
+            }
         } else {
             reserve(server, completed);
         }
         return completed;
     }
 
-    private static void announceIncident(MinecraftServer server, ServerWorld landing, TransferJournal.Prepared passage) {
-        var incident = passage.incident();
-        if (incident == null || incident == RouteDanger.Incident.QUIET || passage.passengers() == null) return;
-        // This is a transient cue after durable arrival. Recovery never replays it after COMPLETE.
-        for (var id : passage.passengers().travelerIds()) {
-            var player = server.getPlayerManager().getPlayer(id);
-            if (player == null || player.getEntityWorld() != landing) continue;
-            player.sendMessage(Text.literal(incident.cue), false);
-            player.playSoundToPlayer(SoundEvents.ENTITY_LIGHTNING_BOLT_THUNDER, SoundCategory.WEATHER, incident.volume, incident.pitch);
-            landing.spawnParticles(player, ParticleTypes.RAIN, false, false, player.getX(), player.getY() + 2, player.getZ(),
-                    32, 2, 1, 2, 0.1);
-        }
+    private static void release(MinecraftServer server) {
+        RuntimeHolds.release(server, HOLD);
+        Journey.releaseAdmission(server);
     }
 
     static boolean supported(BlockState state) {
