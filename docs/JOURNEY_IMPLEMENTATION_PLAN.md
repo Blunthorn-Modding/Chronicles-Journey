@@ -98,6 +98,8 @@ The transit fixture started a storm passage with a non-operator at the helm. Whi
 
 A two-client fixture verified that vanilla rain and thunder reached full intensity on the ship while the observer at Sky Dock stayed dry. The traveler reconnected in transit after a server restart and reached the dry landing with the same cargo and hull evidence.
 
+A lightning trial cloned Wayfarer into transit and ran the vanilla thunder tick at full storm strength. With one exposed crew position, 63 direct strikes occurred in 30 million equivalent ticks across the relevant chunks. The vanilla target selection gives about a 1.26% chance of a direct hit in five minutes and a 50% chance in about 4 hours 34 minutes of full thunder. A minutes-long encounter that calls for a strike needs to schedule an actual vanilla bolt. Operators can read the remaining transit time and the crew receives an underway message without a countdown.
+
 ## Navigation table and organizer editor
 
 The in-game chart opens at a cartography table inside the registered vessel and receives a server-filtered projection. The compact layout gives the chart and passage details separate tabs. Review records fingerprints of the quote and manifest before confirmation. The organizer editor opens through Core Game setup and saves the authored graph, vessel and passage settings with a revision check. Coal defaults to a distance rate. Food rations use distance and traveler count. Schema 7 lets tagged food pay that cost in proportion to its saturation and displays the quoted whole items. [Journey setup](SETUP.md)

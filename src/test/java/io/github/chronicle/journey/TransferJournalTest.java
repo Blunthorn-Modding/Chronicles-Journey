@@ -243,6 +243,13 @@ final class TransferJournalTest {
     }
 
     @Test
+    void stormCountdownIsOnlyInTheOperatorStatus() {
+        assertEquals(JourneyTransit.stormStatus(1, false), JourneyTransit.stormStatus(800, false));
+        assertEquals("Underway. Storm clearing in about 2 seconds.", JourneyTransit.stormStatus(21, true));
+        assertEquals(JourneyTransit.stormStatus(0, true), JourneyTransit.stormStatus(0, false));
+    }
+
+    @Test
     void commitsTheLiveSmeltingClocksWithoutOverlookingInventoryOrFacingChanges() throws IOException {
         Path path = directory.resolve("journey-transfer.bin");
         var journal = TransferJournal.open(path);

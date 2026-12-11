@@ -123,7 +123,8 @@ final class JourneyNavigation {
                         candidate = null;
                         var passage = complete(server, player, setup, route, confirmed);
                         chart.selected = "";
-                        notice = passage.stage() == TransferJournal.Stage.IN_TRANSIT ? JourneyTransit.status(server, passage)
+                        notice = passage.stage() == TransferJournal.Stage.IN_TRANSIT
+                                ? JourneyTransit.status(server, passage, Journey.operator(player.getCommandSource()))
                                 : "Arrived at " + setup.config().destinations().get(route.to()).label() + ".";
                         player.sendMessage(Text.literal(notice), false);
                     }
@@ -162,7 +163,7 @@ final class JourneyNavigation {
         JourneyUi.Chart view;
         try {
             var setup = Journey.requireSetup(server);
-            var dock = Journey.registeredDock(server, setup.config());
+            var dock = Journey.registeredDock(server, setup.config(), Journey.operator(player.getCommandSource()));
             var config = setup.config();
             var executions = Journey.executions(server);
             var opened = Journey.openedClues(server);

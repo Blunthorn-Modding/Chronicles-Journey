@@ -55,19 +55,23 @@ final class JourneyTransit {
         };
     }
 
-    static String status(MinecraftServer server, TransferJournal.Prepared passage) {
+    static String status(MinecraftServer server, TransferJournal.Prepared passage, boolean operator) {
         String blocker = BLOCKERS.get(server);
         if (blocker != null) return "Underway. " + blocker;
-        long remaining = passage.transit().readyAt() - now(server);
-        return remaining <= 0 ? "Underway. Return to a clear standing position on deck to finish the passage."
-                : "Underway. Storm clearing in about " + ((remaining + 19) / 20) + " seconds.";
+        return stormStatus(passage.transit().readyAt() - now(server), operator);
+    }
+
+    static String stormStatus(long remaining, boolean operator) {
+        if (remaining <= 0) return "Underway. Return to a clear standing position on deck to finish the passage.";
+        if (!operator) return "Underway. Stay aboard while the ship rides out the storm.";
+        return "Underway. Storm clearing in about " + ((remaining + 19) / 20) + " seconds.";
     }
 
     static TransferJournal.Prepared finish(MinecraftServer server, TransferJournal journal, TransferJournal.Prepared passage)
             throws IOException, CommandSyntaxException {
         VesselTransfer.requirePassengerPilot(server);
         long clock = now(server);
-        if (clock < passage.transit().readyAt()) throw new IllegalStateException(status(server, passage));
+        if (clock < passage.transit().readyAt()) throw new IllegalStateException(status(server, passage, true));
         var origin = passage.landingAfter().bounds();
         var world = VesselInspection.loadedWorld(server, origin);
         var original = passage.passengers();

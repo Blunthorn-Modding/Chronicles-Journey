@@ -231,9 +231,13 @@ public final class Journey implements ModInitializer {
     }
 
     static VesselRegistration.Dock registeredDock(MinecraftServer server, JourneyConfig config) throws IOException {
+        return registeredDock(server, config, false);
+    }
+
+    static VesselRegistration.Dock registeredDock(MinecraftServer server, JourneyConfig config, boolean operator) throws IOException {
         var journal = requireJournal(server);
         var passage = journal.current();
-        if (journal.inTransit()) throw new IllegalStateException(JourneyTransit.status(server, passage));
+        if (journal.inTransit()) throw new IllegalStateException(JourneyTransit.status(server, passage, operator));
         if (journal.pendingCommit()) throw new IllegalStateException("The ship is completing a Journey transfer checkpoint.");
         return VesselRegistration.current(config, AuthoringRuntime.get(server).service().state().sites(), passage);
     }
@@ -343,7 +347,7 @@ public final class Journey implements ModInitializer {
         }
     }
 
-    private static boolean operator(ServerCommandSource source) {
+    static boolean operator(ServerCommandSource source) {
         return source.hasPermissionLevel(2);
     }
 
@@ -425,7 +429,7 @@ public final class Journey implements ModInitializer {
                 case ARRIVING -> feedback(source, "Journey destination saved: " + id + ". Travelers may reconnect. Resume to move them aboard.");
                 case RETIRING -> feedback(source, (updated.passengers() == null ? "Journey destination saved: " : "Journey passengers saved: ")
                         + id + ". Resume to retire the source.");
-                case IN_TRANSIT -> feedback(source, "Journey vessel is underway: " + id + ". " + JourneyTransit.status(server, updated));
+                case IN_TRANSIT -> feedback(source, "Journey vessel is underway: " + id + ". " + JourneyTransit.status(server, updated, true));
                 case COMPLETE -> feedback(source, "Journey vessel transfer complete: " + id + ".");
                 default -> throw new IllegalStateException("Unexpected Journey checkpoint: " + updated.stage() + ".");
             };
@@ -488,7 +492,7 @@ public final class Journey implements ModInitializer {
             var draft = requireJournal(source.getServer()).current();
             if (draft == null) return feedback(source, "No Journey transfer is prepared.");
             if (draft.stage() == TransferJournal.Stage.IN_TRANSIT) {
-                return feedback(source, "Journey passage " + draft.id() + ". " + JourneyTransit.status(source.getServer(), draft)
+                return feedback(source, "Journey passage " + draft.id() + ". " + JourneyTransit.status(source.getServer(), draft, true)
                         + incidentStatus(source, draft));
             }
             if (draft.stage() == TransferJournal.Stage.COMPLETE || draft.stage() == TransferJournal.Stage.DISCARDED) {
