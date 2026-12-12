@@ -169,7 +169,9 @@ final class StormDebris {
     }
 
     private static boolean breakHullBlock(ServerWorld world, AreaBounds bounds, BlockPos pos) {
-        if (!contains(bounds, pos) || world.getBlockState(pos).isAir()) return false;
+        if (!contains(bounds, pos)) return false;
+        var state = world.getBlockState(pos);
+        if (state.isAir() || state.isOf(Blocks.CARTOGRAPHY_TABLE)) return false;
         // Suppress vanilla container scattering as well as block drops. Cargo in the blast is lost.
         return world.setBlockState(pos, Blocks.AIR.getDefaultState(),
                 Block.NOTIFY_ALL | Block.SKIP_DROPS | Block.SKIP_BLOCK_ENTITY_REPLACED_CALLBACK);
