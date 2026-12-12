@@ -5,7 +5,10 @@ import java.io.DataInputStream;
 import java.io.DataOutputStream;
 import java.io.IOException;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.IdentityHashMap;
+import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.random.RandomGenerator;
 import net.minecraft.block.Block;
@@ -27,7 +30,9 @@ import org.slf4j.LoggerFactory;
 final class StormDebris {
     private static final int FLIGHT_TICKS = 60;
     private static final int BLAST_BLOCKS = 3;
-    private static final Map<MinecraftServer, Rock> FLIGHTS = new IdentityHashMap<>();
+    private static final int BLOCKS_PER_ROCK = 40;
+    static final int MAX_IMPACTS = countForBlocks(VesselInspection.MAX_CELLS);
+    private static final Map<MinecraftServer, Map<Integer, Rock>> FLIGHTS = new IdentityHashMap<>();
     private static final org.slf4j.Logger LOGGER = LoggerFactory.getLogger("chronicle_journey");
 
     private StormDebris() {}
@@ -59,12 +64,18 @@ final class StormDebris {
         }
     }
 
-    private record Face(BlockPos pos, Direction side) {}
+    static int countForBlocks(int blocks) {
+        return blocks == 0 ? 0 : Math.max(1, (blocks + BLOCKS_PER_ROCK / 2) / BLOCKS_PER_ROCK);
+    }
 
-    static Impact plan(MinecraftServer server, RouteDanger.Incident incident, AreaBounds bounds, long start, RandomGenerator random) {
-        if (incident != RouteDanger.Incident.SEVERE_STORM) return null;
+    static List<Impact> plan(MinecraftServer server, RouteDanger.Incident incident, AreaBounds bounds, long start, RandomGenerator random) {
+        if (incident != RouteDanger.Incident.SEVERE_STORM) return List.of();
         var world = VesselInspection.loadedWorld(server, bounds);
-        var faces = new ArrayList<Face>();
+        int blocks = 0;
+        for (var position : BlockPos.iterate(VesselInspection.position(bounds.min()), VesselInspection.position(bounds.max()))) {
+            if (!world.getBlockState(position).isAir()) blocks++;
+        }
+        var faces = new LinkedHashMap<BlockPos, List<Direction>>();
         for (Direction side : Direction.Type.HORIZONTAL) {
             boolean alongX = side.getAxis() == Direction.Axis.X;
             int depth = alongX ? bounds.sizeX() : bounds.sizeZ();
@@ -77,51 +88,81 @@ final class StormDebris {
                     for (int distance = 0; distance < depth; distance++) {
                         var pos = edge.offset(side.getOpposite(), distance);
                         if (world.getBlockState(pos).getCollisionShape(world, pos).isEmpty()) continue;
-                        faces.add(new Face(pos, side));
+                        faces.computeIfAbsent(pos, ignored -> new ArrayList<>()).add(side);
                         break;
                     }
                 }
             }
         }
-        if (faces.isEmpty()) return null;
-        var face = faces.get(random.nextInt(faces.size()));
-        return new Impact(start + random.nextInt(50, 76) * 20L, face.pos(), face.side(), false);
+        var targets = new ArrayList<>(faces.keySet());
+        int count = Math.min(countForBlocks(blocks), targets.size());
+        var impacts = new ArrayList<Impact>(count);
+        for (int i = 0; i < count; i++) {
+            var target = targets.remove(random.nextInt(targets.size()));
+            var sides = faces.get(target);
+            impacts.add(new Impact(impactAt(start, i, count, random), target, sides.get(random.nextInt(sides.size())), false));
+        }
+        return List.copyOf(impacts);
+    }
+
+    static long impactAt(long start, int index, int count, RandomGenerator random) {
+        if (count == 1) return start + random.nextInt(50, 76) * 20L;
+        int slot = (130 - 24) * 20 / count;
+        return start + 24 * 20L + (long) index * slot + random.nextInt(slot);
     }
 
     static void tick(MinecraftServer server, TransferJournal journal, TransferJournal.Prepared passage, long now) throws IOException {
-        var impact = passage.transit().debris();
-        if (impact == null || impact.claimed() || now >= passage.transit().readyAt()) {
+        var transit = passage.transit();
+        if (transit.debris().isEmpty() || now >= transit.readyAt()) {
             clear(server);
             return;
         }
-        if (now < impact.launchAt()) return;
         var bounds = passage.landingAfter().bounds();
-        var world = VesselInspection.loadedWorld(server, bounds);
+        ServerWorld world = null;
+        for (int i = 0; i < transit.debris().size(); i++) {
+            var impact = transit.debris().get(i);
+            if (now < impact.launchAt()) break;
+            if (impact.claimed()) continue;
+            if (world == null) world = VesselInspection.loadedWorld(server, bounds);
+            fly(server, journal, passage, world, bounds, i, impact, now);
+        }
+    }
+
+    private static void fly(MinecraftServer server, TransferJournal journal, TransferJournal.Prepared passage,
+                            ServerWorld world, AreaBounds bounds, int index, Impact impact, long now) throws IOException {
         var position = position(bounds, impact, now);
         var hit = firstContact(world, bounds, impact, now, position);
         if (hit != null || now >= impact.impactAt()) {
             // Claim before any mutations, just like a scheduled lightning strike.
-            journal.claimDebris(passage.id(), now);
-            clear(server);
+            journal.claimDebris(passage.id(), index, now);
+            var flights = FLIGHTS.get(server);
+            if (flights != null) {
+                var landed = flights.remove(index);
+                if (landed != null) landed.discard();
+            }
             if (hit != null && now <= impact.impactAt()) blast(world, bounds, hit, passage);
             return;
         }
-        var rock = FLIGHTS.get(server);
+        var flights = FLIGHTS.computeIfAbsent(server, ignored -> new HashMap<>());
+        var rock = flights.get(index);
+        long age = now - impact.launchAt();
         if (rock == null || rock.isRemoved()) {
             rock = new Rock(world);
             rock.setPosition(position);
+            rock.tumble(age);
             if (!world.spawnEntity(rock)) return;
-            FLIGHTS.put(server, rock);
-            if (now - impact.launchAt() < 5) {
+            flights.put(index, rock);
+            if (index == 0 && age < 5) {
                 JourneyTransit.tellCrew(server, passage, "Windblown debris is headed for the ship!");
             }
         }
         rock.setPosition(position);
+        if (age % Rock.TRANSFORM_INTERVAL == 0) rock.tumble(age);
     }
 
     static void clear(MinecraftServer server) {
-        var rock = FLIGHTS.remove(server);
-        if (rock != null) rock.discard();
+        var flights = FLIGHTS.remove(server);
+        if (flights != null) flights.values().forEach(Rock::discard);
     }
 
     static Vec3d position(AreaBounds bounds, Impact impact, long now) {
@@ -178,14 +219,22 @@ final class StormDebris {
     }
 
     private static final class Rock extends BlockDisplayEntity {
+        private static final int TRANSFORM_INTERVAL = 3;
+
         private Rock(ServerWorld world) {
             super(EntityType.BLOCK_DISPLAY, world);
             setBlockState(Blocks.TUFF.getDefaultState());
             setDisplayWidth(2);
             setDisplayHeight(2);
             setTeleportDuration(2);
+            setInterpolationDuration(TRANSFORM_INTERVAL);
+        }
+
+        private void tumble(long age) {
+            setStartInterpolation(0);
             setTransformation(new AffineTransformation(new Matrix4f()
-                    .rotateZ(0.35F).rotateY(0.5F).translate(-0.45F, -0.45F, -0.45F).scale(0.9F)));
+                    .rotateY(0.5F + age * 0.13F).rotateX(age * 0.083F).rotateZ(0.35F + age * 0.046F)
+                    .scale(0.55F).translate(-0.5F, -0.5F, -0.5F)));
         }
 
         @Override public boolean saveSelfData(WriteView view) { return false; }

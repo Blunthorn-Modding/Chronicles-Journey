@@ -3,8 +3,11 @@ package io.github.chronicle.journey;
 import io.github.chronicle.core.areas.AreaBounds;
 import io.github.chronicle.core.areas.AreaSnapshot;
 import io.github.chronicle.core.authoring.BlockPosition;
+import java.io.ByteArrayOutputStream;
+import java.io.DataOutputStream;
 import java.io.IOException;
 import java.nio.ByteBuffer;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Arrays;
@@ -13,6 +16,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import net.minecraft.util.math.BlockPos;
+import net.minecraft.util.math.Direction;
 import net.minecraft.util.math.Vec3d;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -223,7 +228,7 @@ final class TransferJournalTest {
         assertThrows(IllegalStateException.class, () -> journal.advance(draft.id(), TransferJournal.Stage.RETIRING, TransferJournal.Stage.COMPLETE));
         var targetedStrike = new StormLightning.Strike(600, sailor);
         var legacyStrike = new StormLightning.Strike(700, null);
-        var underway = journal.enterTransit(draft.id(), 800, List.of(targetedStrike, legacyStrike), null);
+        var underway = journal.enterTransit(draft.id(), 800, List.of(targetedStrike, legacyStrike), List.of());
         byte[] current = Files.readAllBytes(path);
         // Schema 9 stored only due times and the consumed count. Model a save after the first bolt.
         int strikeDataLength = 1 + (Long.BYTES + 1 + 2 * Long.BYTES) + (Long.BYTES + 1) + 1;
@@ -237,6 +242,7 @@ final class TransferJournalTest {
         var oldSave = TransferJournal.open(legacy).current();
         assertEquals(800, oldSave.transit().readyAt());
         assertEquals(legacyStrike, oldSave.transit().nextStrike());
+        verifyDebrisRecovery(current, draft.id());
         var reopened = TransferJournal.open(path);
         assertEquals(underway, reopened.current());
         assertFalse(reopened.pendingCommit());
@@ -261,6 +267,40 @@ final class TransferJournalTest {
         reopened.advance(draft.id(), TransferJournal.Stage.PLACING, TransferJournal.Stage.ARRIVING);
         reopened.advance(draft.id(), TransferJournal.Stage.ARRIVING, TransferJournal.Stage.RETIRING);
         assertEquals(List.of("dock", "island"), reopened.advance(draft.id(), TransferJournal.Stage.RETIRING, TransferJournal.Stage.COMPLETE).visited());
+    }
+
+    private void verifyDebrisRecovery(byte[] current, UUID id) throws IOException {
+        var first = new StormDebris.Impact(640, new BlockPos(0, 120, 0), Direction.WEST, false);
+        var second = new StormDebris.Impact(740, new BlockPos(0, 121, 0), Direction.NORTH, false);
+        byte[] prefix = Arrays.copyOf(current, current.length - 32 - 1);
+        int incident = new String(prefix, StandardCharsets.ISO_8859_1).indexOf("THUNDERSTORM");
+        byte[] severe = "SEVERE_STORM".getBytes(StandardCharsets.US_ASCII);
+        System.arraycopy(severe, 0, prefix, incident, severe.length);
+        Path legacy = directory.resolve("schema-11-debris.bin");
+        Path multiple = directory.resolve("multiple-debris.bin");
+        writeDebrisFixture(legacy, prefix, 11, List.of(first.claim()));
+        writeDebrisFixture(multiple, prefix, 12, List.of(first, second));
+        assertEquals(List.of(first.claim()), TransferJournal.open(legacy).current().transit().debris());
+        var plan = TransferJournal.open(multiple);
+        assertThrows(IllegalStateException.class, () -> plan.claimDebris(id, 0, first.launchAt() - 1));
+        plan.claimDebris(id, 0, first.impactAt());
+        var reopened = TransferJournal.open(multiple);
+        assertEquals(List.of(first.claim(), second), reopened.current().transit().debris());
+        assertThrows(IllegalStateException.class, () -> reopened.claimDebris(id, 0, 700));
+        reopened.claimDebris(id, 1, second.impactAt());
+        assertEquals(List.of(first.claim(), second.claim()), TransferJournal.open(multiple).current().transit().debris());
+    }
+
+    private static void writeDebrisFixture(Path path, byte[] prefix, int schema, List<StormDebris.Impact> impacts) throws IOException {
+        ByteBuffer.wrap(prefix).putInt(Integer.BYTES, schema);
+        var buffer = new ByteArrayOutputStream();
+        try (var out = new DataOutputStream(buffer)) {
+            out.write(prefix);
+            out.writeByte(impacts.size());
+            for (var impact : impacts) impact.write(out);
+            out.write(HexFormat.of().parseHex(TransferJournal.fingerprint(buffer.toByteArray())));
+        }
+        Files.write(path, buffer.toByteArray());
     }
 
     @Test

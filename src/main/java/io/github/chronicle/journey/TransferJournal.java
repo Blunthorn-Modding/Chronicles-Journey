@@ -25,7 +25,7 @@ import java.util.concurrent.ThreadLocalRandom;
 /** World-owned evidence for one prepared move. Publication never applies a world effect. */
 final class TransferJournal {
     private static final int MAGIC = 0x4a545246; // JTRF
-    private static final int SCHEMA = 11;
+    private static final int SCHEMA = 12;
     private static final int CHECKSUM_BYTES = 32;
     private static final int MAX_BYTES = 8 * 1024 * 1024;
     private final AtomicDataFile file;
@@ -120,7 +120,7 @@ final class TransferJournal {
         return committed;
     }
 
-    Prepared enterTransit(UUID id, long readyAt, List<StormLightning.Strike> strikes, StormDebris.Impact debris) throws IOException {
+    Prepared enterTransit(UUID id, long readyAt, List<StormLightning.Strike> strikes, List<StormDebris.Impact> debris) throws IOException {
         var draft = requirePrepared(id);
         if (draft.stage() != Stage.RETIRING || draft.transit() == null || readyAt < 0) {
             throw new IllegalStateException("The ship has no transit stop ready to enter.");
@@ -141,14 +141,17 @@ final class TransferJournal {
         publishTransit(draft, claimed);
     }
 
-    void claimDebris(UUID id, long now) throws IOException {
+    void claimDebris(UUID id, int index, long now) throws IOException {
         var draft = requirePrepared(id);
         var transit = draft.transit();
-        if (draft.stage() != Stage.IN_TRANSIT || transit.debris() == null || transit.debris().claimed()
-                || now < transit.debris().launchAt() || now >= transit.readyAt()) {
+        if (draft.stage() != Stage.IN_TRANSIT || index < 0 || index >= transit.debris().size() || now >= transit.readyAt()) {
             throw new IllegalStateException("That Journey debris impact is no longer pending.");
         }
-        publishTransit(draft, new Transit(transit.destination(), transit.readyAt(), transit.strikes(), transit.claimed(), transit.debris().claim()));
+        var impact = transit.debris().get(index);
+        if (impact.claimed() || now < impact.launchAt()) throw new IllegalStateException("That Journey debris impact is no longer pending.");
+        var debris = new ArrayList<>(transit.debris());
+        debris.set(index, impact.claim());
+        publishTransit(draft, new Transit(transit.destination(), transit.readyAt(), transit.strikes(), transit.claimed(), debris));
     }
 
     private void publishTransit(Prepared draft, Transit transit) throws IOException {
@@ -262,8 +265,8 @@ final class TransferJournal {
                     }
                     out.writeByte(draft.transit().claimed());
                     var debris = draft.transit().debris();
-                    out.writeBoolean(debris != null);
-                    if (debris != null) debris.write(out);
+                    out.writeByte(debris.size());
+                    for (var impact : debris) impact.write(out);
                 }
             }
             out.write(digest(buffer.toByteArray()));
@@ -325,13 +328,22 @@ final class TransferJournal {
                     strikes.add(new StormLightning.Strike(at, traveler));
                 }
                 int claimed = in.readUnsignedByte();
-                var debris = schema >= 11 && in.readBoolean() ? StormDebris.Impact.read(in) : null;
+                var debris = readDebris(in, schema);
                 transit = new Transit(destination, readyAt, strikes, claimed, debris);
             } else {
                 transit = new Transit(destination, readyAt);
             }
         }
         return new Prepared(id, route, hash, source, before, after, stage, knownOrigin, stores, passengers, leg, visited, incident, transit);
+    }
+
+    private static List<StormDebris.Impact> readDebris(DataInputStream in, int schema) throws IOException {
+        if (schema < 11) return List.of();
+        int count = schema == 11 ? (in.readBoolean() ? 1 : 0) : in.readUnsignedByte();
+        if (count > StormDebris.MAX_IMPACTS) throw new IOException("Invalid Journey debris count.");
+        var debris = new ArrayList<StormDebris.Impact>(count);
+        for (int i = 0; i < count; i++) debris.add(StormDebris.Impact.read(in));
+        return debris;
     }
 
     private static List<String> readVisits(DataInputStream in) throws IOException {
@@ -382,7 +394,7 @@ final class TransferJournal {
         }
     }
 
-    record Transit(AreaBounds destination, long readyAt, List<StormLightning.Strike> strikes, int claimed, StormDebris.Impact debris) {
+    record Transit(AreaBounds destination, long readyAt, List<StormLightning.Strike> strikes, int claimed, List<StormDebris.Impact> debris) {
         Transit {
             strikes = List.copyOf(strikes);
             if (strikes.size() > PassengerManifest.MAX_CREW || claimed < 0 || claimed > strikes.size()) {
@@ -393,9 +405,16 @@ final class TransferJournal {
                 if (strike.at() <= previous || strike.at() >= readyAt) throw new IllegalArgumentException("Invalid Journey lightning timing.");
                 previous = strike.at();
             }
+            debris = List.copyOf(debris);
+            if (debris.size() > StormDebris.MAX_IMPACTS) throw new IllegalArgumentException("Invalid Journey debris count.");
+            previous = -1;
+            for (var impact : debris) {
+                if (impact.impactAt() <= previous || impact.impactAt() >= readyAt) throw new IllegalArgumentException("Invalid Journey debris timing.");
+                previous = impact.impactAt();
+            }
         }
 
-        Transit(AreaBounds destination, long readyAt) { this(destination, readyAt, List.of(), 0, null); }
+        Transit(AreaBounds destination, long readyAt) { this(destination, readyAt, List.of(), 0, List.of()); }
 
         StormLightning.Strike nextStrike() { return claimed < strikes.size() ? strikes.get(claimed) : null; }
     }
@@ -462,8 +481,8 @@ final class TransferJournal {
                 throw new IllegalArgumentException("Invalid Journey transit evidence.");
             }
             var debris = transit.debris();
-            if (debris != null && (stage != Stage.IN_TRANSIT || incident != RouteDanger.Incident.SEVERE_STORM
-                    || debris.impactAt() >= transit.readyAt() || !StormDebris.contains(target, debris.target()))) {
+            if (!debris.isEmpty() && (stage != Stage.IN_TRANSIT || incident != RouteDanger.Incident.SEVERE_STORM
+                    || debris.stream().anyMatch(impact -> !StormDebris.contains(target, impact.target())))) {
                 throw new IllegalArgumentException("Invalid Journey debris evidence.");
             }
         }
