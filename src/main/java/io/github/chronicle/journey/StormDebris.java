@@ -17,11 +17,14 @@ import net.minecraft.entity.EntityType;
 import net.minecraft.entity.decoration.DisplayEntity.BlockDisplayEntity;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.world.ServerWorld;
+import net.minecraft.sound.SoundCategory;
+import net.minecraft.sound.SoundEvents;
 import net.minecraft.storage.WriteView;
 import net.minecraft.util.math.AffineTransformation;
 import net.minecraft.util.math.BlockPos;
 import net.minecraft.util.math.Direction;
 import net.minecraft.util.math.Vec3d;
+import net.minecraft.world.BlockView;
 import net.minecraft.world.World;
 import org.joml.Matrix4f;
 import org.slf4j.LoggerFactory;
@@ -77,22 +80,7 @@ final class StormDebris {
         }
         var faces = new LinkedHashMap<BlockPos, List<Direction>>();
         for (Direction side : Direction.Type.HORIZONTAL) {
-            boolean alongX = side.getAxis() == Direction.Axis.X;
-            int depth = alongX ? bounds.sizeX() : bounds.sizeZ();
-            int width = alongX ? bounds.sizeZ() : bounds.sizeX();
-            for (int y = bounds.min().y(); y <= bounds.max().y(); y++) {
-                for (int across = 0; across < width; across++) {
-                    int x = alongX ? (side == Direction.WEST ? bounds.min().x() : bounds.max().x()) : bounds.min().x() + across;
-                    int z = alongX ? bounds.min().z() + across : (side == Direction.NORTH ? bounds.min().z() : bounds.max().z());
-                    var edge = new BlockPos(x, y, z);
-                    for (int distance = 0; distance < depth; distance++) {
-                        var pos = edge.offset(side.getOpposite(), distance);
-                        if (world.getBlockState(pos).getCollisionShape(world, pos).isEmpty()) continue;
-                        faces.computeIfAbsent(pos, ignored -> new ArrayList<>()).add(side);
-                        break;
-                    }
-                }
-            }
+            for (var pos : exposed(world, bounds, side)) faces.computeIfAbsent(pos, ignored -> new ArrayList<>()).add(side);
         }
         var targets = new ArrayList<>(faces.keySet());
         int count = Math.min(countForBlocks(blocks), targets.size());
@@ -103,6 +91,40 @@ final class StormDebris {
             impacts.add(new Impact(impactAt(start, i, count, random), target, sides.get(random.nextInt(sides.size())), false));
         }
         return List.copyOf(impacts);
+    }
+
+    static List<Impact> cannonPlan(MinecraftServer server, AreaBounds bounds, Direction side, long start, RandomGenerator random) {
+        var targets = exposed(VesselInspection.loadedWorld(server, bounds), bounds, side);
+        if (targets.isEmpty()) return List.of();
+        var shots = new ArrayList<Impact>();
+        int[] seconds = {18, 30, 43, 58, 74, 91};
+        for (int i = 0; i < seconds.length; i++) {
+            var muzzle = PirateRaid.muzzle(bounds, side, i % PirateRaid.GUNNERS);
+            var candidates = targets.stream().sorted(java.util.Comparator.comparingInt(pos -> pos.getManhattanDistance(muzzle))).limit(5).toList();
+            shots.add(new Impact(start + seconds[i] * 20L, candidates.get(random.nextInt(candidates.size())), side, false));
+        }
+        return List.copyOf(shots);
+    }
+
+    private static List<BlockPos> exposed(ServerWorld world, AreaBounds bounds, Direction side) {
+        var faces = new ArrayList<BlockPos>();
+        boolean alongX = side.getAxis() == Direction.Axis.X;
+        int depth = alongX ? bounds.sizeX() : bounds.sizeZ();
+        int width = alongX ? bounds.sizeZ() : bounds.sizeX();
+        for (int y = bounds.min().y(); y <= bounds.max().y(); y++) {
+            for (int across = 0; across < width; across++) {
+                int x = alongX ? (side == Direction.WEST ? bounds.min().x() : bounds.max().x()) : bounds.min().x() + across;
+                int z = alongX ? bounds.min().z() + across : (side == Direction.NORTH ? bounds.min().z() : bounds.max().z());
+                var edge = new BlockPos(x, y, z);
+                for (int distance = 0; distance < depth; distance++) {
+                    var pos = edge.offset(side.getOpposite(), distance);
+                    if (world.getBlockState(pos).getCollisionShape(world, pos).isEmpty()) continue;
+                    faces.add(pos);
+                    break;
+                }
+            }
+        }
+        return faces;
     }
 
     static long impactAt(long start, int index, int count, RandomGenerator random) {
@@ -119,19 +141,24 @@ final class StormDebris {
         }
         var bounds = passage.landingAfter().bounds();
         ServerWorld world = null;
+        boolean cannon = transit.raid() != null;
         for (int i = 0; i < transit.debris().size(); i++) {
             var impact = transit.debris().get(i);
             if (now < impact.launchAt()) break;
             if (impact.claimed()) continue;
+            var flights = FLIGHTS.get(server);
+            if (cannon && !transit.raid().armed(i % PirateRaid.GUNNERS) && (flights == null || !flights.containsKey(i))) continue;
             if (world == null) world = VesselInspection.loadedWorld(server, bounds);
-            fly(server, journal, passage, world, bounds, i, impact, now);
+            fly(server, journal, passage, world, bounds, i, impact, now, cannon);
         }
     }
 
     private static void fly(MinecraftServer server, TransferJournal journal, TransferJournal.Prepared passage,
-                            ServerWorld world, AreaBounds bounds, int index, Impact impact, long now) throws IOException {
-        var position = position(bounds, impact, now);
-        var hit = firstContact(world, bounds, impact, now, position);
+                            ServerWorld world, AreaBounds bounds, int index, Impact impact, long now, boolean cannon) throws IOException {
+        var muzzle = cannon ? Vec3d.ofCenter(PirateRaid.muzzle(bounds, impact.side(), index % PirateRaid.GUNNERS)) : null;
+        var position = muzzle == null ? position(bounds, impact, now) : position(muzzle, impact, now);
+        var previous = muzzle == null ? position(bounds, impact, now - 1) : position(muzzle, impact, now - 1);
+        var hit = firstContact(world, bounds, previous, position);
         if (hit != null || now >= impact.impactAt()) {
             // Claim before any mutations, just like a scheduled lightning strike.
             journal.claimDebris(passage.id(), index, now);
@@ -140,19 +167,21 @@ final class StormDebris {
                 var landed = flights.remove(index);
                 if (landed != null) landed.discard();
             }
-            if (hit != null && now <= impact.impactAt()) blast(world, bounds, hit, passage);
+            if (hit != null && now <= impact.impactAt()) blast(world, bounds, hit, passage, cannon);
             return;
         }
         var flights = FLIGHTS.computeIfAbsent(server, ignored -> new HashMap<>());
         var rock = flights.get(index);
         long age = now - impact.launchAt();
         if (rock == null || rock.isRemoved()) {
-            rock = new Rock(world);
+            rock = new Rock(world, cannon);
             rock.setPosition(position);
             rock.tumble(age);
             if (!world.spawnEntity(rock)) return;
             flights.put(index, rock);
-            if (index == 0 && age < 5) {
+            if (cannon && age < 5) {
+                world.playSound(null, BlockPos.ofFloored(position), SoundEvents.ENTITY_FIREWORK_ROCKET_BLAST, SoundCategory.HOSTILE, 1.6F, 0.65F);
+            } else if (index == 0 && age < 5) {
                 JourneyTransit.tellCrew(server, passage, "Windblown debris is headed for the ship!");
             }
         }
@@ -175,8 +204,12 @@ final class StormDebris {
             case EAST -> bounds.max().x() - target.getX();
             default -> throw new IllegalArgumentException("A debris approach must be horizontal.");
         };
+        return position(Vec3d.ofCenter(target.offset(side, alongHull + 12)), impact, now);
+    }
+
+    private static Vec3d position(Vec3d start, Impact impact, long now) {
         double progress = Math.clamp((double) (now - impact.launchAt()) / FLIGHT_TICKS, 0, 1);
-        return Vec3d.ofCenter(target.offset(side, alongHull + 12)).lerp(Vec3d.ofCenter(target), progress);
+        return start.lerp(Vec3d.ofCenter(impact.target()), progress);
     }
 
     static boolean contains(AreaBounds bounds, BlockPos pos) {
@@ -185,19 +218,12 @@ final class StormDebris {
                 && bounds.min().z() <= pos.getZ() && pos.getZ() <= bounds.max().z();
     }
 
-    private static BlockPos firstContact(ServerWorld world, AreaBounds bounds, Impact impact, long now, Vec3d position) {
-        BlockPos previous = BlockPos.ofFloored(position(bounds, impact, now - 1));
-        BlockPos current = BlockPos.ofFloored(position);
-        Direction heading = impact.side().getOpposite();
-        int traversed = previous.getManhattanDistance(current);
-        for (int step = 0; step <= traversed; step++) {
-            var pos = previous.offset(heading, step);
-            if (contains(bounds, pos) && !world.getBlockState(pos).getCollisionShape(world, pos).isEmpty()) return pos;
-        }
-        return null;
+    private static BlockPos firstContact(ServerWorld world, AreaBounds bounds, Vec3d previous, Vec3d position) {
+        return BlockView.raycast(previous, position, bounds, (hull, pos) -> contains(hull, pos)
+                && !world.getBlockState(pos).getCollisionShape(world, pos).isEmpty() ? pos.toImmutable() : null, ignored -> null);
     }
 
-    private static void blast(ServerWorld world, AreaBounds bounds, BlockPos hit, TransferJournal.Prepared passage) {
+    private static void blast(ServerWorld world, AreaBounds bounds, BlockPos hit, TransferJournal.Prepared passage, boolean cannon) {
         Vec3d center = Vec3d.ofCenter(hit);
         // Use the native blast and apply terrain damage explicitly within the vessel footprint.
         world.createExplosion(null, center.x, center.y, center.z, 1.5F, World.ExplosionSourceType.NONE);
@@ -206,7 +232,7 @@ final class StormDebris {
             if (broken == BLAST_BLOCKS) break;
             if (breakHullBlock(world, bounds, hit.offset(side))) broken++;
         }
-        LOGGER.info("Journey passage {} debris impact at {} broke {} hull blocks", passage.id(), hit.toShortString(), broken);
+        LOGGER.info("Journey passage {} {} impact at {} broke {} hull blocks", passage.id(), cannon ? "cannon" : "debris", hit.toShortString(), broken);
     }
 
     private static boolean breakHullBlock(ServerWorld world, AreaBounds bounds, BlockPos pos) {
@@ -221,9 +247,9 @@ final class StormDebris {
     private static final class Rock extends BlockDisplayEntity {
         private static final int TRANSFORM_INTERVAL = 3;
 
-        private Rock(ServerWorld world) {
+        private Rock(ServerWorld world, boolean cannon) {
             super(EntityType.BLOCK_DISPLAY, world);
-            setBlockState(Blocks.TUFF.getDefaultState());
+            setBlockState((cannon ? Blocks.BLACK_CONCRETE : Blocks.TUFF).getDefaultState());
             setDisplayWidth(2);
             setDisplayHeight(2);
             setTeleportDuration(2);

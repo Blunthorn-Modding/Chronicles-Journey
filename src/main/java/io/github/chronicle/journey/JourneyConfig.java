@@ -429,7 +429,8 @@ record JourneyConfig(Map<String, Destination> destinations, List<Route> routes, 
             case "low" -> RouteDanger.Level.LOW;
             case "medium" -> RouteDanger.Level.MEDIUM;
             case "high" -> RouteDanger.Level.HIGH;
-            default -> throw new IllegalArgumentException("Route danger level must be low, medium or high.");
+            case "pirates" -> RouteDanger.Level.PIRATES;
+            default -> throw new IllegalArgumentException("Route danger level must be low, medium, high or pirates.");
         };
         return new RouteDanger(level, (int) integer(row.get("chance"), "incident chance", 0, 100), bool(row, "unknown"));
     }

@@ -28,7 +28,7 @@ final class StormLightning {
 
     static List<Strike> schedule(RouteDanger.Incident storm, long start, List<PassengerManifest.Traveler> travelers,
                                  RandomGenerator random) {
-        if (storm.durationTicks == 0) return List.of();
+        if (!storm.storm()) return List.of();
         var targets = new ArrayList<UUID>();
         for (var traveler : travelers) {
             if (random.nextInt(100) < storm.travelerStrikePercent) targets.add(traveler.id());
@@ -78,7 +78,7 @@ final class StormLightning {
     }
 
     static boolean skyStrikeDue(RouteDanger.Incident storm, long elapsed, long seed) {
-        if (elapsed < 8 * 20 || elapsed >= storm.durationTicks - 12 * 20) return false;
+        if (!storm.storm() || elapsed < 8 * 20 || elapsed >= storm.durationTicks - 12 * 20) return false;
         long seconds = elapsed / 20 - 8;
         int interval = storm.skyStrikeIntervalSeconds;
         long slot = seconds / interval;

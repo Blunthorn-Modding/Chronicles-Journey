@@ -228,11 +228,11 @@ final class TransferJournalTest {
         assertThrows(IllegalStateException.class, () -> journal.advance(draft.id(), TransferJournal.Stage.RETIRING, TransferJournal.Stage.COMPLETE));
         var targetedStrike = new StormLightning.Strike(600, sailor);
         var legacyStrike = new StormLightning.Strike(700, null);
-        var underway = journal.enterTransit(draft.id(), 800, List.of(targetedStrike, legacyStrike), List.of());
+        var underway = journal.enterTransit(draft.id(), 800, List.of(targetedStrike, legacyStrike), List.of(), null);
         byte[] current = Files.readAllBytes(path);
         // Schema 9 stored only due times and the consumed count. Model a save after the first bolt.
         int strikeDataLength = 1 + (Long.BYTES + 1 + 2 * Long.BYTES) + (Long.BYTES + 1) + 1;
-        int strikesOffset = current.length - 32 - 1 - strikeDataLength;
+        int strikesOffset = current.length - 32 - 2 - strikeDataLength;
         byte[] oldBody = ByteBuffer.allocate(strikesOffset + 2 + 2 * Long.BYTES)
                 .put(current, 0, strikesOffset).put((byte) 2).putLong(600).putLong(700).put((byte) 1).array();
         ByteBuffer.wrap(oldBody).putInt(Integer.BYTES, 9);
@@ -243,6 +243,7 @@ final class TransferJournalTest {
         assertEquals(800, oldSave.transit().readyAt());
         assertEquals(legacyStrike, oldSave.transit().nextStrike());
         verifyDebrisRecovery(current, draft.id());
+        verifyPirateRecovery(current, draft.id());
         var reopened = TransferJournal.open(path);
         assertEquals(underway, reopened.current());
         assertFalse(reopened.pendingCommit());
@@ -272,7 +273,7 @@ final class TransferJournalTest {
     private void verifyDebrisRecovery(byte[] current, UUID id) throws IOException {
         var first = new StormDebris.Impact(640, new BlockPos(0, 120, 0), Direction.WEST, false);
         var second = new StormDebris.Impact(740, new BlockPos(0, 121, 0), Direction.NORTH, false);
-        byte[] prefix = Arrays.copyOf(current, current.length - 32 - 1);
+        byte[] prefix = Arrays.copyOf(current, current.length - 32 - 2);
         int incident = new String(prefix, StandardCharsets.ISO_8859_1).indexOf("THUNDERSTORM");
         byte[] severe = "SEVERE_STORM".getBytes(StandardCharsets.US_ASCII);
         System.arraycopy(severe, 0, prefix, incident, severe.length);
@@ -301,6 +302,39 @@ final class TransferJournalTest {
             out.write(HexFormat.of().parseHex(TransferJournal.fingerprint(buffer.toByteArray())));
         }
         Files.write(path, buffer.toByteArray());
+    }
+
+    private void verifyPirateRecovery(byte[] current, UUID id) throws IOException {
+        var path = directory.resolve("pirate-raid.bin");
+        var source = new String(current, StandardCharsets.ISO_8859_1);
+        int incident = source.indexOf("THUNDERSTORM") - Short.BYTES;
+        int clock = source.indexOf("minecraft:the_nether", incident) + "minecraft:the_nether".length() + 3 * Integer.BYTES;
+        var buffer = new ByteArrayOutputStream();
+        var raid = new PirateRaid.State(Direction.EAST, 0);
+        try (var out = new DataOutputStream(buffer)) {
+            out.write(current, 0, incident);
+            out.writeUTF("PIRATE_RAID");
+            int afterIncident = incident + Short.BYTES + "THUNDERSTORM".length();
+            out.write(current, afterIncident, clock - afterIncident);
+            out.writeLong(800);
+            out.writeByte(0);
+            out.writeByte(0);
+            out.writeByte(0);
+            out.writeBoolean(true);
+            raid.write(out);
+            out.write(HexFormat.of().parseHex(TransferJournal.fingerprint(buffer.toByteArray())));
+        }
+        Files.write(path, buffer.toByteArray());
+        var plan = TransferJournal.open(path);
+        assertTrue(plan.transitActiveAt(500));
+        assertFalse(plan.transitStormAt(500));
+        assertFalse(plan.transitActiveAt(800));
+        plan.disableGunner(id, 0, 500);
+        var resumed = TransferJournal.open(path);
+        assertFalse(resumed.current().transit().raid().armed(0));
+        assertTrue(resumed.current().transit().raid().armed(1));
+        resumed.disableGunner(id, 1, 600);
+        assertFalse(TransferJournal.open(path).transitActiveAt(600));
     }
 
     @Test

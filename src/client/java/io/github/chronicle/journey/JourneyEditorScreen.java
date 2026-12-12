@@ -439,13 +439,14 @@ final class JourneyEditorScreen extends Screen {
             var next = level == null ? RouteDanger.Level.LOW : switch (level) {
                 case LOW -> RouteDanger.Level.MEDIUM;
                 case MEDIUM -> RouteDanger.Level.HIGH;
-                case HIGH -> null;
+                case HIGH -> RouteDanger.Level.PIRATES;
+                case PIRATES -> null;
             };
             route.danger = next == null ? null : new RouteDanger(next, next.defaultChance, danger != null && danger.unknown());
             clearAndInit();
         });
         if (danger == null) return;
-        selector.setTooltip(Tooltip.of(Text.literal(level.label + " danger. Possible storms: " + level.forecast())));
+        selector.setTooltip(Tooltip.of(Text.literal(level.label + " danger. Possible encounters: " + level.forecast())));
         input(x + left + 4, y, right, "Incident chance (%)", Integer.toString(danger.chance()), 3,
                 text -> route.danger = new RouteDanger(level, bounded(text, 0, 100, route.danger.chance()), danger.unknown()));
         var disclosure = button(danger.unknown() ? "Crew: Unknown" : "Crew: Known", x, y + 26, left, () -> {

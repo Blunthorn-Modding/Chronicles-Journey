@@ -25,7 +25,7 @@ import java.util.concurrent.ThreadLocalRandom;
 /** World-owned evidence for one prepared move. Publication never applies a world effect. */
 final class TransferJournal {
     private static final int MAGIC = 0x4a545246; // JTRF
-    private static final int SCHEMA = 12;
+    private static final int SCHEMA = 13;
     private static final int CHECKSUM_BYTES = 32;
     private static final int MAX_BYTES = 8 * 1024 * 1024;
     private final AtomicDataFile file;
@@ -120,14 +120,15 @@ final class TransferJournal {
         return committed;
     }
 
-    Prepared enterTransit(UUID id, long readyAt, List<StormLightning.Strike> strikes, List<StormDebris.Impact> debris) throws IOException {
+    Prepared enterTransit(UUID id, long readyAt, List<StormLightning.Strike> strikes, List<StormDebris.Impact> debris,
+                          PirateRaid.State raid) throws IOException {
         var draft = requirePrepared(id);
         if (draft.stage() != Stage.RETIRING || draft.transit() == null || readyAt < 0) {
             throw new IllegalStateException("The ship has no transit stop ready to enter.");
         }
         var updated = new Prepared(id, draft.route(), draft.configHash(), draft.source(), draft.landingBefore(), draft.landingAfter(),
                 Stage.IN_TRANSIT, draft.knownOrigin(), draft.stores(), draft.passengers(), draft.leg(), draft.visited(),
-                draft.incident(), new Transit(draft.transit().destination(), readyAt, strikes, 0, debris));
+                draft.incident(), new Transit(draft.transit().destination(), readyAt, strikes, 0, debris, raid));
         publish(updated);
         return updated;
     }
@@ -137,7 +138,7 @@ final class TransferJournal {
         var transit = draft.transit();
         if (draft.stage() != Stage.IN_TRANSIT || now < expected.at() || now >= transit.readyAt()
                 || !expected.equals(transit.nextStrike())) throw new IllegalStateException("That Journey lightning strike is no longer pending.");
-        var claimed = new Transit(transit.destination(), transit.readyAt(), transit.strikes(), transit.claimed() + 1, transit.debris());
+        var claimed = new Transit(transit.destination(), transit.readyAt(), transit.strikes(), transit.claimed() + 1, transit.debris(), transit.raid());
         publishTransit(draft, claimed);
     }
 
@@ -151,7 +152,17 @@ final class TransferJournal {
         if (impact.claimed() || now < impact.launchAt()) throw new IllegalStateException("That Journey debris impact is no longer pending.");
         var debris = new ArrayList<>(transit.debris());
         debris.set(index, impact.claim());
-        publishTransit(draft, new Transit(transit.destination(), transit.readyAt(), transit.strikes(), transit.claimed(), debris));
+        publishTransit(draft, new Transit(transit.destination(), transit.readyAt(), transit.strikes(), transit.claimed(), debris, transit.raid()));
+    }
+
+    void disableGunner(UUID id, int gunner, long now) throws IOException {
+        var draft = requirePrepared(id);
+        var transit = draft.transit();
+        if (draft.stage() != Stage.IN_TRANSIT || transit.raid() == null || !transit.activeAt(now) || !transit.raid().armed(gunner)) {
+            throw new IllegalStateException("That Journey pirate gunner is no longer active.");
+        }
+        publishTransit(draft, new Transit(transit.destination(), transit.readyAt(), transit.strikes(), transit.claimed(),
+                transit.debris(), transit.raid().disable(gunner)));
     }
 
     private void publishTransit(Prepared draft, Transit transit) throws IOException {
@@ -161,7 +172,7 @@ final class TransferJournal {
 
     Prepared departTransit(UUID id, long now, VesselInspection.Result live, PassengerManifest manifest) throws IOException {
         var draft = requirePrepared(id);
-        if (draft.stage() != Stage.IN_TRANSIT || now < draft.transit().readyAt()) {
+        if (draft.stage() != Stage.IN_TRANSIT || draft.transit().activeAt(now)) {
             throw new IllegalStateException("The transit encounter has not finished.");
         }
         if (!live.source().bounds().equals(draft.landingAfter().bounds())
@@ -192,7 +203,9 @@ final class TransferJournal {
 
     boolean inTransit() { return state != null && state.stage() == Stage.IN_TRANSIT; }
 
-    boolean transitStormAt(long time) { return inTransit() && time < state.transit().readyAt(); }
+    boolean transitActiveAt(long time) { return inTransit() && state.transit().activeAt(time); }
+
+    boolean transitStormAt(long time) { return transitActiveAt(time) && state.incident().storm(); }
 
     Prepared requirePrepared(UUID id) throws IOException {
         if (current() == null || !state.id().equals(id)) {
@@ -267,6 +280,9 @@ final class TransferJournal {
                     var debris = draft.transit().debris();
                     out.writeByte(debris.size());
                     for (var impact : debris) impact.write(out);
+                    var raid = draft.transit().raid();
+                    out.writeBoolean(raid != null);
+                    if (raid != null) raid.write(out);
                 }
             }
             out.write(digest(buffer.toByteArray()));
@@ -329,7 +345,8 @@ final class TransferJournal {
                 }
                 int claimed = in.readUnsignedByte();
                 var debris = readDebris(in, schema);
-                transit = new Transit(destination, readyAt, strikes, claimed, debris);
+                var raid = schema >= 13 && in.readBoolean() ? PirateRaid.State.read(in) : null;
+                transit = new Transit(destination, readyAt, strikes, claimed, debris, raid);
             } else {
                 transit = new Transit(destination, readyAt);
             }
@@ -394,7 +411,8 @@ final class TransferJournal {
         }
     }
 
-    record Transit(AreaBounds destination, long readyAt, List<StormLightning.Strike> strikes, int claimed, List<StormDebris.Impact> debris) {
+    record Transit(AreaBounds destination, long readyAt, List<StormLightning.Strike> strikes, int claimed,
+                   List<StormDebris.Impact> debris, PirateRaid.State raid) {
         Transit {
             strikes = List.copyOf(strikes);
             if (strikes.size() > PassengerManifest.MAX_CREW || claimed < 0 || claimed > strikes.size()) {
@@ -414,7 +432,9 @@ final class TransferJournal {
             }
         }
 
-        Transit(AreaBounds destination, long readyAt) { this(destination, readyAt, List.of(), 0, List.of()); }
+        Transit(AreaBounds destination, long readyAt) { this(destination, readyAt, List.of(), 0, List.of(), null); }
+
+        boolean activeAt(long now) { return now < readyAt && (raid == null || !raid.disarmed()); }
 
         StormLightning.Strike nextStrike() { return claimed < strikes.size() ? strikes.get(claimed) : null; }
     }
@@ -481,9 +501,13 @@ final class TransferJournal {
                 throw new IllegalArgumentException("Invalid Journey transit evidence.");
             }
             var debris = transit.debris();
-            if (!debris.isEmpty() && (stage != Stage.IN_TRANSIT || incident != RouteDanger.Incident.SEVERE_STORM
+            if (!debris.isEmpty() && (stage != Stage.IN_TRANSIT || (incident != RouteDanger.Incident.SEVERE_STORM && transit.raid() == null)
                     || debris.stream().anyMatch(impact -> !StormDebris.contains(target, impact.target())))) {
                 throw new IllegalArgumentException("Invalid Journey debris evidence.");
+            }
+            if (transit.raid() != null && (stage != Stage.IN_TRANSIT || incident != RouteDanger.Incident.PIRATE_RAID
+                    || !transit.strikes().isEmpty() || debris.stream().anyMatch(impact -> impact.side() != transit.raid().side()))) {
+                throw new IllegalArgumentException("Invalid Journey pirate evidence.");
             }
         }
 

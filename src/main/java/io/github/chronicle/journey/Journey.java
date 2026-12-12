@@ -72,6 +72,7 @@ public final class Journey implements ModInitializer {
             ADMISSION_HOLDS.remove(server);
             JourneyTransit.clear(server);
             StormDebris.clear(server);
+            PirateRaid.clear(server);
         });
         CommandRegistrationCallback.EVENT.register((dispatcher, registryAccess, environment) -> {
             var transfer = literal("transfer").requires(Journey::operator)

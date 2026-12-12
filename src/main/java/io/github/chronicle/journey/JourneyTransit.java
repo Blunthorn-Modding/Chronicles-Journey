@@ -50,7 +50,13 @@ final class JourneyTransit {
     static String status(MinecraftServer server, TransferJournal.Prepared passage, boolean operator) {
         String blocker = BLOCKERS.get(server);
         if (blocker != null) return "Underway. " + blocker;
-        return stormStatus(passage.transit().readyAt() - now(server), operator);
+        long clock = now(server);
+        long remaining = passage.transit().activeAt(clock) ? passage.transit().readyAt() - clock : 0;
+        if (remaining > 0 && passage.transit().raid() != null) {
+            return operator ? "Underway. Pirates disengage in about " + ((remaining + 19) / 20) + " seconds."
+                    : "Underway. A pirate ship is alongside. Stay aboard and take cover.";
+        }
+        return stormStatus(remaining, operator);
     }
 
     static String stormStatus(long remaining, boolean operator) {
@@ -63,8 +69,9 @@ final class JourneyTransit {
             throws IOException, CommandSyntaxException {
         VesselTransfer.requirePassengerPilot(server);
         long clock = now(server);
-        if (clock < passage.transit().readyAt()) throw new IllegalStateException(status(server, passage, true));
+        if (passage.transit().activeAt(clock)) throw new IllegalStateException(status(server, passage, true));
         StormDebris.clear(server);
+        PirateRaid.clear(server);
         var origin = passage.landingAfter().bounds();
         var world = VesselInspection.loadedWorld(server, origin);
         var original = passage.passengers();
@@ -96,6 +103,7 @@ final class JourneyTransit {
     static void tick(MinecraftServer server, TransferJournal journal) {
         if (journal == null || !journal.inTransit()) {
             StormDebris.clear(server);
+            PirateRaid.clear(server);
             return;
         }
         if (!server.getTickManager().shouldTick()) return;
@@ -103,10 +111,12 @@ final class JourneyTransit {
         try {
             passage = journal.current();
             long clock = now(server);
-            if (journal.transitStormAt(clock)) {
-                StormDebris.tick(server, journal, passage, clock);
+            if (journal.transitActiveAt(clock)) {
+                if (passage.transit().raid() == null || PirateRaid.showShip(server, journal, passage)) {
+                    StormDebris.tick(server, journal, passage, clock);
+                }
                 if (server.getTicks() % 20 == 0) {
-                    StormLightning.tick(server, journal, journal.current(), clock, ThreadLocalRandom.current());
+                    if (journal.transitStormAt(clock)) StormLightning.tick(server, journal, journal.current(), clock, ThreadLocalRandom.current());
                     clear(server);
                 }
                 return;

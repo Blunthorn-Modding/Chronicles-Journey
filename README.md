@@ -3,7 +3,7 @@
 Journey is a Chronicle companion for expeditions through prepared, persistent worlds. The crew travels with an editable ship and physical supplies. Travel and play sessions are independent.
 
 - Minecraft 1.21.10, Fabric Loader 0.19.5, Fabric API 0.138.4+1.21.10, Java 21.
-- Version `0.1.0-dev.27`, a local development build.
+- Version `0.1.0-dev.28`, a local development build.
 - Source: `src/main` (common/server), `src/client` (client-only), tests under `src/test`.
 - Build: `./gradlew build` or Windows `./gradlew.bat build`.
 - Optional helper: `.\dev.ps1 -Task build -Offline`.

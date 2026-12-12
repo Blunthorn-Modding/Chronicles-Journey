@@ -64,6 +64,9 @@ final class RouteDangerTest {
         var high = new RouteDanger(RouteDanger.Level.HIGH, 100, true);
         assertEquals(RouteDanger.Incident.ELECTRICAL_STORM, high.roll(rolls(99, 0)));
         assertEquals(RouteDanger.Incident.SEVERE_STORM, high.roll(rolls(99, 1)));
+        var pirate = new RouteDanger(RouteDanger.Level.PIRATES, 100, true);
+        assertEquals(RouteDanger.Incident.PIRATE_RAID, pirate.roll(rolls(99, 0)));
+        assertTrue(!RouteDanger.Incident.PIRATE_RAID.storm());
         assertEquals("Unknown", high.chartLabel());
         assertEquals("Low", low.chartLabel());
     }

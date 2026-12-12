@@ -214,11 +214,19 @@ final class VesselTransfer {
             long start = JourneyTransit.now(server);
             var incident = draft.incident();
             var random = ThreadLocalRandom.current();
-            var underway = journal.enterTransit(id, start + incident.durationTicks,
+            var bounds = draft.landingAfter().bounds();
+            boolean pirate = incident == RouteDanger.Incident.PIRATE_RAID;
+            var raid = pirate ? PirateRaid.plan(server, bounds) : null;
+            int duration = pirate && raid == null ? 0 : incident.durationTicks;
+            var impacts = raid != null ? StormDebris.cannonPlan(server, bounds, raid.side(), start, random)
+                    : StormDebris.plan(server, incident, bounds, start, random);
+            var underway = journal.enterTransit(id, start + duration,
                     StormLightning.schedule(incident, start, draft.passengers().travelers(), random),
-                    StormDebris.plan(server, incident, draft.landingAfter().bounds(), start, random));
+                    impacts, raid);
             release(server);
-            JourneyTransit.tellCrew(server, underway, underway.incident().cue + " Stay aboard while the ship rides it out.");
+            JourneyTransit.tellCrew(server, underway, pirate
+                    ? (raid == null ? "The ship loses the pirates in the clouds." : incident.cue)
+                    : incident.cue + " Stay aboard while the ship rides it out.");
             return underway;
         }
         var completed = journal.advance(id, draft.stage(), next);
@@ -226,7 +234,9 @@ final class VesselTransfer {
             release(server);
             if (manifest != null && JourneyTransit.WORLD.equals(origin.getRegistryKey().getValue().toString())) {
                 JourneyTransit.clear(server);
-                JourneyTransit.tellCrew(server, completed, "The storm has cleared and the ship has reached its destination.");
+                JourneyTransit.tellCrew(server, completed, completed.incident() == RouteDanger.Incident.PIRATE_RAID
+                        ? "The ship has escaped the pirates and reached its destination."
+                        : "The storm has cleared and the ship has reached its destination.");
             }
         } else {
             reserve(server, completed);

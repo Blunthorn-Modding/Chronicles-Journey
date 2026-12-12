@@ -19,7 +19,8 @@ record RouteDanger(Level level, int chance, boolean unknown) {
     enum Level {
         LOW("Low", 5, Incident.THUNDERSTORM),
         MEDIUM("Medium", 15, Incident.THUNDERSTORM, Incident.ELECTRICAL_STORM),
-        HIGH("High", 35, Incident.ELECTRICAL_STORM, Incident.SEVERE_STORM);
+        HIGH("High", 35, Incident.ELECTRICAL_STORM, Incident.SEVERE_STORM),
+        PIRATES("Pirate waters", 35, Incident.PIRATE_RAID);
 
         final String label;
         final int defaultChance;
@@ -41,13 +42,16 @@ record RouteDanger(Level level, int chance, boolean unknown) {
         QUIET("Quiet crossing", "", 0, 0, 0),
         THUNDERSTORM("Thunderstorm", "A thunderstorm gathers around the ship.", 90, 65, 14),
         ELECTRICAL_STORM("Electrical storm", "Thunder cracks across the deck.", 120, 80, 8),
-        SEVERE_STORM("Severe storm", "A severe storm rolls over the ship.", 150, 90, 4);
+        SEVERE_STORM("Severe storm", "A severe storm rolls over the ship.", 150, 90, 4),
+        PIRATE_RAID("Pirate raid", "A pirate ship is coming alongside. Take cover or take out its gunners!", 110, 0, 0);
 
         final String label;
         final String cue;
         final int durationTicks;
         final int travelerStrikePercent;
         final int skyStrikeIntervalSeconds;
+
+        boolean storm() { return skyStrikeIntervalSeconds > 0; }
 
         Incident(String label, String cue, int durationSeconds, int travelerStrikePercent, int skyStrikeIntervalSeconds) {
             this.label = label;
