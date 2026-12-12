@@ -2,6 +2,7 @@ package io.github.chronicle.journey;
 
 import io.github.chronicle.core.areas.AreaBounds;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import net.minecraft.block.BlockState;
 import net.minecraft.block.Blocks;
@@ -47,10 +48,13 @@ final class PirateDeck {
                 }
             }
         }
-        for (int distance = 1; distance <= 13; distance++) {
-            var bridge = raid.berth().offset(side, distance);
-            for (int width = -1; width <= 1; width++) {
-                build.put(bridge.offset(side.rotateYClockwise(), width), Blocks.OAK_PLANKS.getDefaultState());
+        // Existing open raids must still recognize and retire their original boarding blocks.
+        if (raid.legacyGangway()) {
+            for (int distance = 1; distance <= 13; distance++) {
+                var bridge = raid.berth().offset(side, distance);
+                for (int width = -1; width <= 1; width++) {
+                    build.put(bridge.offset(side.rotateYClockwise(), width), Blocks.OAK_PLANKS.getDefaultState());
+                }
             }
         }
         for (int y = 1; y <= 6; y++) build.put(anchor.up(y), Blocks.STRIPPED_DARK_OAK_LOG.getDefaultState());
@@ -70,6 +74,12 @@ final class PirateDeck {
         }
         build.put(loot(hull, raid), Blocks.BARREL.getDefaultState());
         return build;
+    }
+
+    static List<BlockPos> guardStations(AreaBounds hull, PirateRaid.State raid) {
+        var anchor = anchor(hull, raid);
+        return List.of(local(anchor, raid.side(), -1, -3, 1), local(anchor, raid.side(), -1, 0, 1),
+                local(anchor, raid.side(), -1, 3, 1));
     }
 
     static Box bounds(Map<BlockPos, BlockState> build) {

@@ -56,7 +56,7 @@ final class JourneyTransit {
         if (raid != null && raid.boardable()) {
             if (raid.phase() == PirateRaid.Phase.RETURN || remaining == 0) return "Boarding closed. Return aboard and select Continue voyage.";
             if (raid.disarmed()) return "Cannons silenced. Keep exploring or regroup and select Continue voyage.";
-            return "Stopped alongside the pirates. Board across the gangway or take cover.";
+            return "Stopped alongside the pirates. Board if you choose or take cover.";
         }
         if (remaining > 0 && passage.transit().raid() != null) {
             return operator ? "Underway. Pirates disengage in about " + ((remaining + 19) / 20) + " seconds."

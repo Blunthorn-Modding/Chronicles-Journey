@@ -118,6 +118,10 @@ A native client authored a guaranteed Pirate waters route and saw two pillagers 
 
 A native client set a 90-second boarding window in the editor, saw the timer, walked across the gangway and took three emeralds. The timer and claimed loot survived a restart. At expiry the client was still on the pirate deck and the gangway remained in place. The navigator returned and selected **Continue voyage**. The ship arrived with the three emeralds, the 24 coal from the original paid transfer and the navigation table intact. The crew used Creative mode for this interaction and recovery test.
 
+7. Leave open sky between the ships on new raids. Players choose whether and how to cross. Journal schema 15 retains the original layout for a raid already underway, so its boarding blocks can still be removed on departure. Place vindicators on clear tiles, initialize their vanilla equipment and direct them toward eligible boarders on the deck. Update the HUD once per second, apply expiry cleanup once per runtime, and flush just the transit world when assembling or removing the raider.
+
+A dedicated Multiworld fixture checked the air gap, placed a player on the pirate deck and switched them to Survival. Two vindicators advanced and the player took damage. The native client took the emeralds from the supply barrel and observed a cannonball hit the hull. A restart preserved the remaining time, claimed loot and defeated gunner. Expiry closed the barrel, and the crew returned and continued with the original supply debit. Cleanup removed the raider and preserved a separately placed block in the gap.
+
 Wayfarer's saved crossing had 39 non-air blocks inside its 7-by-5 footprint. The scaling tests schedule one rock at that size, two at 78 blocks and four at 156. A native replay loaded two saved trajectories and observed both 0.55-block rocks change their rotation on the client and hit separate parts of the hull. The journal test verifies that restarting after a claim leaves later impacts pending and that a schema 11 impact retains its original claim.
 
 ## Navigation table and organizer editor

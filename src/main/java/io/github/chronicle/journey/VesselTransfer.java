@@ -225,7 +225,7 @@ final class VesselTransfer {
                     impacts, raid);
             release(server);
             JourneyTransit.tellCrew(server, underway, pirate
-                    ? (raid == null ? "The ship loses the pirates in the clouds." : "Pirates alongside. The ship is stopped. Cross the gangway if you want to board.")
+                    ? (raid == null ? "The ship loses the pirates in the clouds." : "Pirates alongside. The ship is stopped. Take cover or find your own way across.")
                     : incident.cue + " Stay aboard while the ship rides it out.");
             return underway;
         }

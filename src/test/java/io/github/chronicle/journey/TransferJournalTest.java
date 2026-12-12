@@ -309,7 +309,8 @@ final class TransferJournalTest {
         var older = TransferJournal.open(writePirateFixture(current, legacy, 13));
         assertEquals(legacy, older.current().transit().raid());
         var raid = new PirateRaid.State(Direction.EAST, 0, new BlockPos(0, 120, 0), 300, PirateRaid.Phase.BUILD);
-        var path = writePirateFixture(current, raid, 14);
+        assertTrue(TransferJournal.open(writePirateFixture(current, raid, 14)).current().transit().raid().legacyGangway());
+        var path = writePirateFixture(current, raid, 15);
         var plan = TransferJournal.open(path);
         assertTrue(plan.transitActiveAt(500));
         assertFalse(plan.transitStormAt(500));
@@ -318,6 +319,7 @@ final class TransferJournalTest {
         plan.disableGunner(id, 0, 500);
         var resumed = TransferJournal.open(path);
         assertEquals(PirateRaid.Phase.OPEN, resumed.current().transit().raid().phase());
+        assertFalse(resumed.current().transit().raid().legacyGangway());
         assertEquals(300, resumed.current().transit().raid().seconds());
         assertFalse(resumed.current().transit().raid().armed(0));
         assertTrue(resumed.current().transit().raid().armed(1));
@@ -350,6 +352,13 @@ final class TransferJournalTest {
             if (schema == 13) {
                 out.writeUTF(raid.side().getId());
                 out.writeByte(raid.disabled());
+            } else if (schema == 14) {
+                out.writeUTF(raid.side().getId());
+                out.writeByte(raid.disabled());
+                out.writeBoolean(true);
+                out.writeLong(raid.berth().asLong());
+                out.writeShort(raid.seconds());
+                out.writeUTF(raid.phase().name());
             } else {
                 raid.write(out);
             }
