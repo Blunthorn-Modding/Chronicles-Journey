@@ -52,6 +52,12 @@ final class JourneyTransit {
         if (blocker != null) return "Underway. " + blocker;
         long clock = now(server);
         long remaining = passage.transit().activeAt(clock) ? passage.transit().readyAt() - clock : 0;
+        var raid = passage.transit().raid();
+        if (raid != null && raid.boardable()) {
+            if (raid.phase() == PirateRaid.Phase.RETURN || remaining == 0) return "Boarding closed. Return aboard and select Continue voyage.";
+            if (raid.disarmed()) return "Cannons silenced. Keep exploring or regroup and select Continue voyage.";
+            return "Stopped alongside the pirates. Board across the gangway or take cover.";
+        }
         if (remaining > 0 && passage.transit().raid() != null) {
             return operator ? "Underway. Pirates disengage in about " + ((remaining + 19) / 20) + " seconds."
                     : "Underway. A pirate ship is alongside. Stay aboard and take cover.";
@@ -69,9 +75,8 @@ final class JourneyTransit {
             throws IOException, CommandSyntaxException {
         VesselTransfer.requirePassengerPilot(server);
         long clock = now(server);
-        if (passage.transit().activeAt(clock)) throw new IllegalStateException(status(server, passage, true));
+        if (!passage.transit().canDepartAt(clock)) throw new IllegalStateException(status(server, passage, true));
         StormDebris.clear(server);
-        PirateRaid.clear(server);
         var origin = passage.landingAfter().bounds();
         var world = VesselInspection.loadedWorld(server, origin);
         var original = passage.passengers();
@@ -93,6 +98,7 @@ final class JourneyTransit {
         VesselTransfer.validateSupported(server, evidence.source(), evidence.landingBefore(), evidence.landingAfter());
         server.getPlayerManager().saveAllPlayerData();
         PassengerTravel.requireSaved(server, manifest, origin);
+        PirateRaid.depart(world, journal, passage);
         var committed = journal.departTransit(passage.id(), clock, evidence, manifest);
         VesselTransfer.reserve(server, committed);
         clear(server);
@@ -111,10 +117,20 @@ final class JourneyTransit {
         try {
             passage = journal.current();
             long clock = now(server);
-            if (journal.transitActiveAt(clock)) {
-                if (passage.transit().raid() == null || PirateRaid.showShip(server, journal, passage)) {
-                    StormDebris.tick(server, journal, passage, clock);
+            var raid = passage.transit().raid();
+            if (raid != null && raid.boardable()) {
+                PirateRaid.tick(server, journal, passage, clock);
+                var current = journal.current();
+                if (journal.transitActiveAt(clock) && current.transit().raid().phase() == PirateRaid.Phase.OPEN) {
+                    StormDebris.tick(server, journal, current, clock);
+                } else {
+                    StormDebris.clear(server);
                 }
+                clear(server);
+                return;
+            }
+            if (journal.transitActiveAt(clock)) {
+                if (raid == null) StormDebris.tick(server, journal, passage, clock);
                 if (server.getTicks() % 20 == 0) {
                     if (journal.transitStormAt(clock)) StormLightning.tick(server, journal, journal.current(), clock, ThreadLocalRandom.current());
                     clear(server);

@@ -410,6 +410,13 @@ public final class Journey implements ModInitializer {
         return draft;
     }
 
+    static int raidDuration(MinecraftServer server, String route) {
+        var setup = SETUPS.get(server);
+        if (setup == null || setup.config() == null) return RouteDanger.DEFAULT_RAID_SECONDS;
+        return setup.config().routes().stream().filter(candidate -> candidate.id().equals(route)).map(JourneyConfig.Route::danger)
+                .filter(java.util.Objects::nonNull).mapToInt(RouteDanger::raidSeconds).findFirst().orElse(RouteDanger.DEFAULT_RAID_SECONDS);
+    }
+
     static void requireDepartureAuthority(ServerCommandSource source, JourneyConfig config, PassengerManifest passengers) {
         var player = source.getPlayer();
         if (player == null || !passengers.travelerIds().contains(player.getUuid())) {

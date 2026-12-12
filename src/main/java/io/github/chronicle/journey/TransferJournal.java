@@ -25,7 +25,7 @@ import java.util.concurrent.ThreadLocalRandom;
 /** World-owned evidence for one prepared move. Publication never applies a world effect. */
 final class TransferJournal {
     private static final int MAGIC = 0x4a545246; // JTRF
-    private static final int SCHEMA = 13;
+    private static final int SCHEMA = 14;
     private static final int CHECKSUM_BYTES = 32;
     private static final int MAX_BYTES = 8 * 1024 * 1024;
     private final AtomicDataFile file;
@@ -165,6 +165,18 @@ final class TransferJournal {
                 transit.debris(), transit.raid().disable(gunner)));
     }
 
+    void raidPhase(UUID id, PirateRaid.Phase from, PirateRaid.Phase to) throws IOException {
+        var draft = requirePrepared(id);
+        var transit = draft.transit();
+        var raid = transit == null ? null : transit.raid();
+        if (draft.stage() != Stage.IN_TRANSIT || raid == null || !raid.boardable() || raid.phase() != from
+                || !(from == PirateRaid.Phase.BUILD && (to == PirateRaid.Phase.OPEN || to == PirateRaid.Phase.SKIPPED)
+                || from == PirateRaid.Phase.OPEN && to == PirateRaid.Phase.RETURN)) {
+            throw new IllegalStateException("The pirate boarding phase changed.");
+        }
+        publishTransit(draft, new Transit(transit.destination(), transit.readyAt(), transit.strikes(), transit.claimed(), transit.debris(), raid.at(to)));
+    }
+
     private void publishTransit(Prepared draft, Transit transit) throws IOException {
         publish(new Prepared(draft.id(), draft.route(), draft.configHash(), draft.source(), draft.landingBefore(), draft.landingAfter(),
                 draft.stage(), draft.knownOrigin(), draft.stores(), draft.passengers(), draft.leg(), draft.visited(), draft.incident(), transit));
@@ -172,7 +184,7 @@ final class TransferJournal {
 
     Prepared departTransit(UUID id, long now, VesselInspection.Result live, PassengerManifest manifest) throws IOException {
         var draft = requirePrepared(id);
-        if (draft.stage() != Stage.IN_TRANSIT || draft.transit().activeAt(now)) {
+        if (draft.stage() != Stage.IN_TRANSIT || !draft.transit().canDepartAt(now)) {
             throw new IllegalStateException("The transit encounter has not finished.");
         }
         if (!live.source().bounds().equals(draft.landingAfter().bounds())
@@ -345,7 +357,7 @@ final class TransferJournal {
                 }
                 int claimed = in.readUnsignedByte();
                 var debris = readDebris(in, schema);
-                var raid = schema >= 13 && in.readBoolean() ? PirateRaid.State.read(in) : null;
+                var raid = schema >= 13 && in.readBoolean() ? PirateRaid.State.read(in, schema) : null;
                 transit = new Transit(destination, readyAt, strikes, claimed, debris, raid);
             } else {
                 transit = new Transit(destination, readyAt);
@@ -434,7 +446,12 @@ final class TransferJournal {
 
         Transit(AreaBounds destination, long readyAt) { this(destination, readyAt, List.of(), 0, List.of(), null); }
 
-        boolean activeAt(long now) { return now < readyAt && (raid == null || !raid.disarmed()); }
+        boolean activeAt(long now) {
+            return now < readyAt && (raid == null || (raid.boardable()
+                    ? raid.phase() != PirateRaid.Phase.RETURN && raid.phase() != PirateRaid.Phase.SKIPPED : !raid.disarmed()));
+        }
+
+        boolean canDepartAt(long now) { return !activeAt(now) || raid != null && raid.boardable() && raid.disarmed(); }
 
         StormLightning.Strike nextStrike() { return claimed < strikes.size() ? strikes.get(claimed) : null; }
     }
@@ -506,7 +523,8 @@ final class TransferJournal {
                 throw new IllegalArgumentException("Invalid Journey debris evidence.");
             }
             if (transit.raid() != null && (stage != Stage.IN_TRANSIT || incident != RouteDanger.Incident.PIRATE_RAID
-                    || !transit.strikes().isEmpty() || debris.stream().anyMatch(impact -> impact.side() != transit.raid().side()))) {
+                    || !transit.strikes().isEmpty() || debris.stream().anyMatch(impact -> impact.side() != transit.raid().side())
+                    || transit.raid().boardable() && !PirateRaid.onEdge(target, transit.raid().berth(), transit.raid().side()))) {
                 throw new IllegalArgumentException("Invalid Journey pirate evidence.");
             }
         }

@@ -21,7 +21,7 @@ final class JourneyUi {
         PayloadTypeRegistry.playS2C().register(View.ID, View.CODEC);
     }
 
-    enum Action { SELECT, REFRESH, REVIEW, CONFIRM, BACK, SAVE }
+    enum Action { SELECT, REFRESH, REVIEW, CONFIRM, BACK, SAVE, CONTINUE }
 
     record Request(Action action, UUID token, String value) implements CustomPayload {
         static final Id<Request> ID = new Id<>(Identifier.of("chronicle_journey", "ui_request_v8"));
@@ -54,7 +54,13 @@ final class JourneyUi {
 
     record Chart(UUID token, String vessel, String dock, String selected, List<Node> nodes, List<Edge> edges,
                  List<Supply> supplies, List<VesselReadiness.Condition> condition, List<String> aboard, List<String> ashore,
-                 String notice, boolean canReview, boolean reviewing) {}
+                 String notice, boolean canReview, boolean reviewing, boolean canContinue) {
+        Chart(UUID token, String vessel, String dock, String selected, List<Node> nodes, List<Edge> edges,
+              List<Supply> supplies, List<VesselReadiness.Condition> condition, List<String> aboard, List<String> ashore,
+              String notice, boolean canReview, boolean reviewing) {
+            this(token, vessel, dock, selected, nodes, edges, supplies, condition, aboard, ashore, notice, canReview, reviewing, false);
+        }
+    }
     record Node(String id, String label, int x, int y, boolean visited, List<ChartNote> notes) {
         Node { notes = List.copyOf(notes); }
     }

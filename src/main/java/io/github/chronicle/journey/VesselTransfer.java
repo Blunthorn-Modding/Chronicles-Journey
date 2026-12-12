@@ -216,16 +216,16 @@ final class VesselTransfer {
             var random = ThreadLocalRandom.current();
             var bounds = draft.landingAfter().bounds();
             boolean pirate = incident == RouteDanger.Incident.PIRATE_RAID;
-            var raid = pirate ? PirateRaid.plan(server, bounds) : null;
-            int duration = pirate && raid == null ? 0 : incident.durationTicks;
-            var impacts = raid != null ? StormDebris.cannonPlan(server, bounds, raid.side(), start, random)
+            var raid = pirate ? PirateRaid.plan(server, bounds, Journey.raidDuration(server, draft.route())) : null;
+            int duration = pirate ? (raid == null ? 0 : raid.seconds() * 20) : incident.durationTicks;
+            var impacts = raid != null ? StormDebris.cannonPlan(server, bounds, raid, start, random)
                     : StormDebris.plan(server, incident, bounds, start, random);
             var underway = journal.enterTransit(id, start + duration,
                     StormLightning.schedule(incident, start, draft.passengers().travelers(), random),
                     impacts, raid);
             release(server);
             JourneyTransit.tellCrew(server, underway, pirate
-                    ? (raid == null ? "The ship loses the pirates in the clouds." : incident.cue)
+                    ? (raid == null ? "The ship loses the pirates in the clouds." : "Pirates alongside. The ship is stopped. Cross the gangway if you want to board.")
                     : incident.cue + " Stay aboard while the ship rides it out.");
             return underway;
         }

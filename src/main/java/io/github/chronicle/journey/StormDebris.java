@@ -93,15 +93,17 @@ final class StormDebris {
         return List.copyOf(impacts);
     }
 
-    static List<Impact> cannonPlan(MinecraftServer server, AreaBounds bounds, Direction side, long start, RandomGenerator random) {
+    static List<Impact> cannonPlan(MinecraftServer server, AreaBounds bounds, PirateRaid.State raid, long start, RandomGenerator random) {
+        Direction side = raid.side();
         var targets = exposed(VesselInspection.loadedWorld(server, bounds), bounds, side);
         if (targets.isEmpty()) return List.of();
         var shots = new ArrayList<Impact>();
-        int[] seconds = {18, 30, 43, 58, 74, 91};
-        for (int i = 0; i < seconds.length; i++) {
-            var muzzle = PirateRaid.muzzle(bounds, side, i % PirateRaid.GUNNERS);
+        int first = Math.min(18, raid.seconds() / 5);
+        int interval = (raid.seconds() - first - 4) / 6;
+        for (int i = 0; i < 6; i++) {
+            var muzzle = PirateDeck.muzzle(bounds, raid, i % PirateRaid.GUNNERS);
             var candidates = targets.stream().sorted(java.util.Comparator.comparingInt(pos -> pos.getManhattanDistance(muzzle))).limit(5).toList();
-            shots.add(new Impact(start + seconds[i] * 20L, candidates.get(random.nextInt(candidates.size())), side, false));
+            shots.add(new Impact(start + (first + i * interval) * 20L, candidates.get(random.nextInt(candidates.size())), side, false));
         }
         return List.copyOf(shots);
     }
@@ -155,7 +157,7 @@ final class StormDebris {
 
     private static void fly(MinecraftServer server, TransferJournal journal, TransferJournal.Prepared passage,
                             ServerWorld world, AreaBounds bounds, int index, Impact impact, long now, boolean cannon) throws IOException {
-        var muzzle = cannon ? Vec3d.ofCenter(PirateRaid.muzzle(bounds, impact.side(), index % PirateRaid.GUNNERS)) : null;
+        var muzzle = cannon ? Vec3d.ofCenter(PirateDeck.muzzle(bounds, passage.transit().raid(), index % PirateRaid.GUNNERS)) : null;
         var position = muzzle == null ? position(bounds, impact, now) : position(muzzle, impact, now);
         var previous = muzzle == null ? position(bounds, impact, now - 1) : position(muzzle, impact, now - 1);
         var hit = firstContact(world, bounds, previous, position);

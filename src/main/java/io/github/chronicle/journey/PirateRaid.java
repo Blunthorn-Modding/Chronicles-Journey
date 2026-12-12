@@ -5,162 +5,292 @@ import java.io.DataInputStream;
 import java.io.DataOutputStream;
 import java.io.IOException;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
-import net.minecraft.block.Blocks;
+import net.minecraft.block.Block;
 import net.minecraft.block.BlockState;
+import net.minecraft.block.Blocks;
 import net.minecraft.entity.Entity;
 import net.minecraft.entity.EntityType;
+import net.minecraft.entity.EquipmentSlot;
+import net.minecraft.entity.SpawnReason;
+import net.minecraft.entity.boss.BossBar;
+import net.minecraft.entity.boss.ServerBossBar;
 import net.minecraft.entity.damage.DamageSource;
-import net.minecraft.entity.decoration.DisplayEntity.BlockDisplayEntity;
 import net.minecraft.entity.mob.PillagerEntity;
+import net.minecraft.inventory.Inventory;
+import net.minecraft.item.ItemStack;
+import net.minecraft.item.Items;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.world.ServerWorld;
 import net.minecraft.storage.WriteView;
+import net.minecraft.text.Text;
 import net.minecraft.util.math.BlockPos;
 import net.minecraft.util.math.Direction;
 import net.minecraft.util.math.Vec3d;
 import org.slf4j.LoggerFactory;
 
-/** A temporary raider alongside the expedition ship, with one pillager per cannon. */
+/** A durably built, temporary boarding stop in the transit dimension. */
 final class PirateRaid {
     static final int GUNNERS = 2;
-    private static final Map<MinecraftServer, PirateShip> SHIPS = new IdentityHashMap<>();
+    private static final Map<MinecraftServer, RaidRuntime> RUNTIME = new IdentityHashMap<>();
     private static final org.slf4j.Logger LOGGER = LoggerFactory.getLogger("chronicle_journey");
+    private static final int REMOVE = Block.NOTIFY_ALL | Block.SKIP_DROPS | Block.SKIP_BLOCK_ENTITY_REPLACED_CALLBACK;
 
     private PirateRaid() {}
 
-    record State(Direction side, int disabled) {
+    enum Phase { LEGACY, BUILD, OPEN, RETURN, SKIPPED }
+
+    record State(Direction side, int disabled, BlockPos berth, int seconds, Phase phase) {
         State {
-            if (!side.getAxis().isHorizontal() || disabled < 0 || disabled >= 1 << GUNNERS) {
+            if (!side.getAxis().isHorizontal() || disabled < 0 || disabled >= 1 << GUNNERS
+                    || (phase == Phase.LEGACY) != (berth == null)
+                    || seconds < RouteDanger.MIN_RAID_SECONDS || seconds > RouteDanger.MAX_RAID_SECONDS) {
                 throw new IllegalArgumentException("Invalid Journey pirate crew.");
             }
+            if (berth != null) berth = berth.toImmutable();
         }
 
+        State(Direction side, int disabled) { this(side, disabled, null, 110, Phase.LEGACY); }
+        boolean boardable() { return berth != null; }
         boolean armed(int gunner) { return gunner >= 0 && gunner < GUNNERS && (disabled & (1 << gunner)) == 0; }
         boolean disarmed() { return disabled == (1 << GUNNERS) - 1; }
-        State disable(int gunner) { return new State(side, disabled | (1 << gunner)); }
+        State disable(int gunner) { return new State(side, disabled | (1 << gunner), berth, seconds, phase); }
+        State at(Phase next) { return new State(side, disabled, berth, seconds, next); }
 
         void write(DataOutputStream out) throws IOException {
             out.writeUTF(side.getId());
             out.writeByte(disabled);
+            out.writeBoolean(boardable());
+            if (boardable()) {
+                out.writeLong(berth.asLong());
+                out.writeShort(seconds);
+                out.writeUTF(phase.name());
+            }
         }
 
-        static State read(DataInputStream in) throws IOException {
+        static State read(DataInputStream in, int schema) throws IOException {
             Direction side = Direction.byId(in.readUTF());
             if (side == null) throw new IOException("Invalid Journey pirate approach.");
-            return new State(side, in.readUnsignedByte());
+            int disabled = in.readUnsignedByte();
+            return schema >= 14 && in.readBoolean()
+                    ? new State(side, disabled, BlockPos.fromLong(in.readLong()), in.readUnsignedShort(), Phase.valueOf(in.readUTF()))
+                    : new State(side, disabled);
         }
     }
 
-    static State plan(MinecraftServer server, AreaBounds bounds) {
+    static boolean onEdge(AreaBounds hull, BlockPos pos, Direction side) {
+        if (!StormDebris.contains(hull, pos)) return false;
+        return switch (side) {
+            case EAST -> pos.getX() == hull.max().x();
+            case WEST -> pos.getX() == hull.min().x();
+            case NORTH -> pos.getZ() == hull.min().z();
+            case SOUTH -> pos.getZ() == hull.max().z();
+            default -> false;
+        };
+    }
+
+    static State plan(MinecraftServer server, AreaBounds bounds, int seconds) {
         var world = VesselInspection.loadedWorld(server, bounds);
         for (Direction side : List.of(Direction.EAST, Direction.SOUTH, Direction.WEST, Direction.NORTH)) {
-            if (spaceIsClear(world, anchor(bounds, side), side)) return new State(side, 0);
+            var candidates = new ArrayList<BlockPos>();
+            for (var pos : BlockPos.iterate(VesselInspection.position(bounds.min()), VesselInspection.position(bounds.max()))) {
+                if (pos.getY() > bounds.max().y() - 2 || !onEdge(bounds, pos, side)) continue;
+                if (world.getBlockState(pos).isSideSolidFullSquare(world, pos, Direction.UP)
+                        && world.getBlockState(pos.up()).getCollisionShape(world, pos.up()).isEmpty()
+                        && world.getBlockState(pos.up(2)).getCollisionShape(world, pos.up(2)).isEmpty()) candidates.add(pos.toImmutable());
+            }
+            var center = VesselInspection.box(bounds).getCenter();
+            candidates.sort(Comparator.comparingDouble(pos -> Vec3d.ofCenter(pos).squaredDistanceTo(center)));
+            for (var pos : candidates) {
+                var raid = new State(side, 0, pos, seconds, Phase.BUILD);
+                if (areaAvailable(world, PirateDeck.blocks(bounds, raid), false)) return raid;
+            }
         }
         return null;
     }
 
-    private static boolean spaceIsClear(ServerWorld world, BlockPos anchor, Direction side) {
-        for (int along = -4; along <= 4; along++) {
-            for (int across = -2; across <= 1; across++) {
-                var column = local(anchor, side, across, along, -1);
-                if (!world.getChunkManager().isChunkLoaded(column.getX() >> 4, column.getZ() >> 4)) return false;
-                for (int y = 0; y <= 6; y++) {
-                    var pos = column.up(y);
-                    if (!world.isInBuildLimit(pos) || !world.getWorldBorder().contains(pos) || !world.isAir(pos)) return false;
-                }
-            }
+    private static boolean areaAvailable(ServerWorld world, Map<BlockPos, BlockState> build, boolean recovering) {
+        var box = PirateDeck.bounds(build);
+        for (var pos : BlockPos.iterate(BlockPos.ofFloored(box.minX, box.minY, box.minZ),
+                BlockPos.ofFloored(box.maxX - 1, box.maxY - 1, box.maxZ - 1))) {
+            if (!world.isInBuildLimit(pos) || !world.getWorldBorder().contains(pos)
+                    || !world.getChunkManager().isChunkLoaded(pos.getX() >> 4, pos.getZ() >> 4)) return false;
+            var live = world.getBlockState(pos);
+            if (!live.isAir() && (!recovering || !live.equals(build.get(pos)))) return false;
         }
         return true;
     }
 
-    static BlockPos anchor(AreaBounds bounds, Direction side) {
-        int x = switch (side) {
-            case WEST -> bounds.min().x() - 14;
-            case EAST -> bounds.max().x() + 14;
-            default -> bounds.min().x() + Math.max(4, bounds.sizeX() / 2);
-        };
-        int z = switch (side) {
-            case NORTH -> bounds.min().z() - 14;
-            case SOUTH -> bounds.max().z() + 14;
-            default -> bounds.min().z() + Math.max(4, bounds.sizeZ() / 2);
-        };
-        return new BlockPos(x, bounds.min().y(), z);
-    }
-
-    static BlockPos muzzle(AreaBounds bounds, Direction side, int gunner) {
-        return local(anchor(bounds, side), side, -2, gunner == 0 ? -2 : 2, 1);
-    }
-
-    private static BlockPos local(BlockPos anchor, Direction side, int across, int along, int y) {
-        return anchor.offset(side, across).offset(side.rotateYClockwise(), along).up(y);
-    }
-
-    static boolean showShip(MinecraftServer server, TransferJournal journal, TransferJournal.Prepared passage) {
+    static void tick(MinecraftServer server, TransferJournal journal, TransferJournal.Prepared passage, long now) throws IOException {
         var raid = passage.transit().raid();
-        if (SHIPS.containsKey(server)) return true;
-        var bounds = passage.landingAfter().bounds();
-        var world = VesselInspection.loadedWorld(server, bounds);
-        var anchor = anchor(bounds, raid.side());
-        if (world.getPlayers().isEmpty() || !spaceIsClear(world, anchor, raid.side())) return false;
-        var entities = new ArrayList<Entity>();
-        Direction side = raid.side();
-        for (int along = -4; along <= 4; along++) {
-            int width = Math.abs(along) == 4 ? 0 : 1;
-            for (int across = -width; across <= width; across++) {
-                addBlock(world, entities, local(anchor, side, across, along, 0), Blocks.DARK_OAK_PLANKS.getDefaultState());
+        if (!raid.boardable()) return;
+        var hull = passage.landingAfter().bounds();
+        var world = VesselInspection.loadedWorld(server, hull);
+        var runtime = RUNTIME.computeIfAbsent(server, ignored -> new RaidRuntime());
+        if (raid.phase() == Phase.SKIPPED) {
+            updateBar(server, passage, runtime, now);
+            return;
+        }
+        if (now >= passage.transit().readyAt() || raid.phase() == Phase.RETURN) {
+            closeLoot(world, journal, passage);
+            updateBar(server, passage, runtime, now);
+            return;
+        }
+        if (raid.phase() == Phase.BUILD) {
+            var build = PirateDeck.blocks(hull, raid);
+            if (!areaAvailable(world, build, true)) {
+                journal.raidPhase(passage.id(), Phase.BUILD, Phase.SKIPPED);
+                JourneyTransit.tellCrew(server, passage, "The raider cannot get alongside. Use the navigation table to continue.");
+                return;
             }
-            if (Math.abs(along) <= 3) addBlock(world, entities, local(anchor, side, 0, along, -1), Blocks.DARK_OAK_LOG.getDefaultState());
+            try {
+                assemble(world, passage, build);
+                if (!server.saveAll(true, true, true)) throw new IOException("Minecraft did not confirm the pirate ship save.");
+                journal.raidPhase(passage.id(), Phase.BUILD, Phase.OPEN);
+            } catch (IOException | IllegalStateException failure) {
+                clearLootAndCrew(world, passage);
+                throw failure;
+            }
+            passage = journal.current();
         }
-        for (int y = 1; y <= 5; y++) addBlock(world, entities, anchor.up(y), Blocks.SPRUCE_LOG.getDefaultState());
-        for (int along : new int[]{-1, 1}) {
-            for (int y = 3; y <= 5; y++) addBlock(world, entities, local(anchor, side, 0, along, y), Blocks.BLACK_WOOL.getDefaultState());
+        if (!runtime.gunnersSpawned && !world.getPlayers().isEmpty()) {
+            showGunners(world, journal, passage, runtime);
         }
+        updateBar(server, passage, runtime, now);
+    }
+
+    private static void assemble(ServerWorld world, TransferJournal.Prepared passage, Map<BlockPos, BlockState> build) {
+        var hull = passage.landingAfter().bounds();
+        var raid = passage.transit().raid();
+        build.forEach((pos, state) -> world.setBlockState(pos, state, Block.NOTIFY_ALL));
+        var loot = world.getBlockEntity(PirateDeck.loot(hull, raid));
+        if (!(loot instanceof Inventory inventory)) throw new IllegalStateException("The pirate supply barrel could not be placed.");
+        inventory.clear();
+        inventory.setStack(0, new ItemStack(Items.BREAD, 12));
+        inventory.setStack(1, new ItemStack(Items.COAL, 16));
+        inventory.setStack(2, new ItemStack(Items.IRON_INGOT, 6));
+        inventory.setStack(3, new ItemStack(Items.EMERALD, 3));
+        inventory.markDirty();
+        var area = PirateDeck.bounds(build);
+        world.getOtherEntities(null, area, actor -> actor.getCommandTags().contains(tag(passage.id()))).forEach(Entity::discard);
+        var anchor = PirateDeck.anchor(hull, raid);
+        for (int along : new int[]{-3, 0, 3}) {
+            var guard = EntityType.VINDICATOR.create(world, SpawnReason.EVENT);
+            if (guard == null) throw new IllegalStateException("A pirate guard could not be created.");
+            guard.refreshPositionAfterTeleport(Vec3d.ofBottomCenter(PirateDeck.local(anchor, raid.side(), 1, along, 1)));
+            guard.equipStack(EquipmentSlot.MAINHAND, new ItemStack(Items.IRON_AXE));
+            guard.setPersistent();
+            guard.addCommandTag(tag(passage.id()));
+            if (!world.spawnEntity(guard)) throw new IllegalStateException("A pirate guard could not be placed.");
+        }
+    }
+
+    private static void showGunners(ServerWorld world, TransferJournal journal, TransferJournal.Prepared passage, RaidRuntime runtime) {
+        var raid = passage.transit().raid();
+        var anchor = PirateDeck.anchor(passage.landingAfter().bounds(), raid);
         for (int gunner = 0; gunner < GUNNERS; gunner++) {
-            int along = gunner == 0 ? -2 : 2;
-            addBlock(world, entities, local(anchor, side, -1, along, 1), Blocks.POLISHED_BLACKSTONE.getDefaultState());
-            addBlock(world, entities, muzzle(bounds, side, gunner), Blocks.POLISHED_BLACKSTONE.getDefaultState());
             if (!raid.armed(gunner)) continue;
             var actor = new Gunner(world, journal, passage.id(), gunner);
-            actor.refreshPositionAfterTeleport(Vec3d.ofBottomCenter(local(anchor, side, 0, along, 1)));
-            float yaw = side.getOpposite().getPositiveHorizontalDegrees();
+            actor.refreshPositionAfterTeleport(Vec3d.ofBottomCenter(PirateDeck.local(anchor, raid.side(), 0, gunner == 0 ? -2 : 2, 1)));
+            float yaw = raid.side().getOpposite().getPositiveHorizontalDegrees();
             actor.setYaw(yaw);
             actor.setHeadYaw(yaw);
             actor.setBodyYaw(yaw);
-            entities.add(actor);
-        }
-        for (var entity : entities) {
-            if (!world.spawnEntity(entity)) {
-                entities.forEach(Entity::discard);
-                return false;
+            if (!world.spawnEntity(actor)) {
+                runtime.gunners.forEach(Entity::discard);
+                runtime.gunners.clear();
+                return;
             }
+            runtime.gunners.add(actor);
         }
-        SHIPS.put(server, new PirateShip(entities));
-        return true;
+        runtime.gunnersSpawned = true;
     }
 
-    private static void addBlock(ServerWorld world, List<Entity> entities, BlockPos pos, BlockState state) {
-        var block = new ShipBlock(world);
-        block.setBlockState(state);
-        block.setDisplayWidth(2);
-        block.setDisplayHeight(2);
-        block.setPosition(pos.getX(), pos.getY(), pos.getZ());
-        entities.add(block);
+    private static void updateBar(MinecraftServer server, TransferJournal.Prepared passage, RaidRuntime runtime, long now) {
+        long remaining = Math.max(0, passage.transit().readyAt() - now);
+        long seconds = (remaining + 19) / 20;
+        var phase = passage.transit().raid().phase();
+        boolean closed = remaining == 0 || phase == Phase.RETURN || phase == Phase.SKIPPED;
+        String title = closed ? "Boarding closed. Return to your ship." : "Pirate boarding  " + (seconds / 60) + ":" + String.format(java.util.Locale.ROOT, "%02d", seconds % 60);
+        runtime.bar.setName(Text.literal(title));
+        runtime.bar.setPercent(closed ? 0 : (float) Math.min(1, remaining / (passage.transit().raid().seconds() * 20.0)));
+        var travelers = passage.passengers().travelerIds();
+        for (var player : List.copyOf(runtime.bar.getPlayers())) {
+            if (player.isRemoved() || !JourneyTransit.WORLD.equals(player.getEntityWorld().getRegistryKey().getValue().toString())) runtime.bar.removePlayer(player);
+        }
+        for (var id : travelers) {
+            var player = server.getPlayerManager().getPlayer(id);
+            if (player != null && JourneyTransit.WORLD.equals(player.getEntityWorld().getRegistryKey().getValue().toString())) runtime.bar.addPlayer(player);
+        }
+    }
+
+    private static String tag(UUID passage) { return "journey_raid_" + passage; }
+
+    private static void closeLoot(ServerWorld world, TransferJournal journal, TransferJournal.Prepared passage) throws IOException {
+        var raid = passage.transit().raid();
+        if (raid.phase() == Phase.BUILD) {
+            journal.raidPhase(passage.id(), Phase.BUILD, Phase.SKIPPED);
+            return;
+        }
+        if (raid.phase() == Phase.SKIPPED) return;
+        if (raid.phase() != Phase.RETURN) {
+            journal.raidPhase(passage.id(), raid.phase(), Phase.RETURN);
+            JourneyTransit.tellCrew(world.getServer(), passage, "Boarding has ended. Return to your ship and continue at the navigation table.");
+        }
+        clearLootAndCrew(world, passage);
+    }
+
+    private static void clearLootAndCrew(ServerWorld world, TransferJournal.Prepared passage) {
+        var loot = PirateDeck.loot(passage.landingAfter().bounds(), passage.transit().raid());
+        if (world.getBlockState(loot).isOf(Blocks.BARREL)) world.setBlockState(loot, Blocks.AIR.getDefaultState(), REMOVE);
+        var runtime = RUNTIME.get(world.getServer());
+        if (runtime != null) runtime.gunners.forEach(Entity::discard);
+        for (var actor : world.getEntitiesByType(EntityType.VINDICATOR, guard -> guard.getCommandTags().contains(tag(passage.id())))) {
+            actor.discard();
+        }
+    }
+
+    static void depart(ServerWorld world, TransferJournal journal, TransferJournal.Prepared passage) throws IOException {
+        var raid = passage.transit().raid();
+        if (raid == null || !raid.boardable()) return;
+        if (raid.phase() == Phase.SKIPPED) {
+            clear(world.getServer());
+            return;
+        }
+        var build = PirateDeck.blocks(passage.landingAfter().bounds(), raid);
+        var area = PirateDeck.bounds(build);
+        if (world.getPlayers().stream().anyMatch(player -> !player.isSpectator() && player.getBoundingBox().intersects(area))) {
+            throw new IllegalStateException("The pirate ship and gangway must be clear of players before continuing.");
+        }
+        for (var pos : build.keySet()) {
+            if (!world.getChunkManager().isChunkLoaded(pos.getX() >> 4, pos.getZ() >> 4)) {
+                throw new IllegalStateException("The pirate ship's boarding area is unloaded.");
+            }
+        }
+        closeLoot(world, journal, passage);
+        build.forEach((pos, state) -> {
+            if (world.getBlockState(pos).isOf(state.getBlock())) world.setBlockState(pos, Blocks.AIR.getDefaultState(), REMOVE);
+        });
+        if (!world.getServer().saveAll(true, true, true)) throw new IOException("Minecraft did not confirm the pirate ship cleanup.");
+        clear(world.getServer());
     }
 
     static void clear(MinecraftServer server) {
-        var ship = SHIPS.remove(server);
-        if (ship != null) ship.entities().forEach(Entity::discard);
+        var runtime = RUNTIME.remove(server);
+        if (runtime != null) {
+            runtime.bar.clearPlayers();
+            runtime.gunners.forEach(Entity::discard);
+        }
     }
 
-    private record PirateShip(List<Entity> entities) {}
-
-    private static final class ShipBlock extends BlockDisplayEntity {
-        ShipBlock(ServerWorld world) { super(EntityType.BLOCK_DISPLAY, world); }
-        @Override public boolean saveSelfData(WriteView view) { return false; }
+    private static final class RaidRuntime {
+        final ServerBossBar bar = new ServerBossBar(Text.literal("Pirate boarding"), BossBar.Color.RED, BossBar.Style.PROGRESS);
+        final List<Gunner> gunners = new ArrayList<>();
+        boolean gunnersSpawned;
     }
 
     private static final class Gunner extends PillagerEntity {
@@ -174,7 +304,6 @@ final class PirateRaid {
             this.passageId = passageId;
             this.index = index;
             setAiDisabled(true);
-            setNoGravity(true);
             setPersistent();
             addCommandTag("journey_pirate_gunner");
             addCommandTag("journey_pirate_gunner_" + index);
@@ -186,14 +315,14 @@ final class PirateRaid {
 
         @Override public void onDeath(DamageSource source) {
             if (getEntityWorld() instanceof ServerWorld world) {
-                var server = world.getServer();
-                long now = JourneyTransit.now(server);
+                long now = JourneyTransit.now(world.getServer());
                 try {
                     var current = journal.current();
                     if (journal.transitActiveAt(now) && current.id().equals(passageId) && current.transit().raid().armed(index)) {
                         journal.disableGunner(passageId, index, now);
-                        JourneyTransit.tellCrew(server, current, current.transit().raid().disable(index).disarmed()
-                                ? "Both cannons are silent. The pirates are falling back." : "One pirate cannon has gone silent.");
+                        JourneyTransit.tellCrew(world.getServer(), current, current.transit().raid().disable(index).disarmed()
+                                ? "Both cannons are silent. You can continue at the navigation table once everyone is back aboard."
+                                : "One pirate cannon has gone silent.");
                     }
                 } catch (IOException storage) {
                     setHealth(1);

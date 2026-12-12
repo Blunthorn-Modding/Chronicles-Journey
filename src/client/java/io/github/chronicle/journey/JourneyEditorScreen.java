@@ -415,7 +415,8 @@ final class JourneyEditorScreen extends Screen {
                 button("From: " + islandLabel(value.from), x, body + 27, half, () -> { value.from = nextIsland(value.from, value.to); clearAndInit(); });
                 button("To: " + islandLabel(value.to), x + half + 4, body + 27, width - half - 4, () -> { value.to = nextIsland(value.to, value.from); clearAndInit(); });
                 routeDanger(value, x, body + 49, half, width - half - 4);
-                button("Delete route", x + half + 4, body + 75, width - half - 4, () -> {
+                boolean pirates = value.danger != null && value.danger.level() == RouteDanger.Level.PIRATES;
+                button("Delete route", x + (pirates ? 0 : half + 4), body + (pirates ? 98 : 75), pirates ? half : width - half - 4, () -> {
                     draft.routes.remove(route);
                     selectRoute(clamp(route, draft.routes.size()));
                     clearAndInit();
@@ -448,12 +449,17 @@ final class JourneyEditorScreen extends Screen {
         if (danger == null) return;
         selector.setTooltip(Tooltip.of(Text.literal(level.label + " danger. Possible encounters: " + level.forecast())));
         input(x + left + 4, y, right, "Incident chance (%)", Integer.toString(danger.chance()), 3,
-                text -> route.danger = new RouteDanger(level, bounded(text, 0, 100, route.danger.chance()), danger.unknown()));
+                text -> route.danger = new RouteDanger(level, bounded(text, 0, 100, route.danger.chance()), route.danger.unknown(), route.danger.raidSeconds()));
         var disclosure = button(danger.unknown() ? "Crew: Unknown" : "Crew: Known", x, y + 26, left, () -> {
-            route.danger = new RouteDanger(level, route.danger.chance(), !danger.unknown());
+            route.danger = new RouteDanger(level, route.danger.chance(), !route.danger.unknown(), route.danger.raidSeconds());
             clearAndInit();
         });
         disclosure.setTooltip(Tooltip.of(Text.literal("Choose whether the crew sees the danger level or Unknown.")));
+        if (level == RouteDanger.Level.PIRATES) {
+            input(x + left + 4, y + 24, right, "Boarding time (seconds)", Integer.toString(danger.raidSeconds()), 4,
+                    text -> route.danger = new RouteDanger(level, route.danger.chance(), route.danger.unknown(),
+                            bounded(text, RouteDanger.MIN_RAID_SECONDS, RouteDanger.MAX_RAID_SECONDS, route.danger.raidSeconds())));
+        }
     }
 
     private int routeSidebarWidth(int width) {

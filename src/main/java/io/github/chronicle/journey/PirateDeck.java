@@ -1,0 +1,84 @@
+package io.github.chronicle.journey;
+
+import io.github.chronicle.core.areas.AreaBounds;
+import java.util.LinkedHashMap;
+import java.util.Map;
+import net.minecraft.block.BlockState;
+import net.minecraft.block.Blocks;
+import net.minecraft.util.math.BlockPos;
+import net.minecraft.util.math.Box;
+import net.minecraft.util.math.Direction;
+
+/** Fixed, temporary build in the empty sky alongside the surveyed vessel. */
+final class PirateDeck {
+    private PirateDeck() {}
+
+    static BlockPos anchor(AreaBounds hull, PirateRaid.State raid) {
+        BlockPos edge = raid.berth();
+        var side = raid.side();
+        var shifted = side.getAxis() == Direction.Axis.X
+                ? new BlockPos(edge.getX(), edge.getY(), Math.max(edge.getZ(), hull.min().z() + 4))
+                : new BlockPos(Math.max(edge.getX(), hull.min().x() + 4), edge.getY(), edge.getZ());
+        return shifted.offset(side, 14);
+    }
+
+    static BlockPos local(BlockPos anchor, Direction side, int across, int along, int y) {
+        return anchor.offset(side, across).offset(side.rotateYClockwise(), along).up(y);
+    }
+
+    static BlockPos muzzle(AreaBounds hull, PirateRaid.State raid, int gunner) {
+        return local(anchor(hull, raid), raid.side(), -2, gunner == 0 ? -2 : 2, 1);
+    }
+
+    static BlockPos loot(AreaBounds hull, PirateRaid.State raid) {
+        return local(anchor(hull, raid), raid.side(), 1, 3, 1);
+    }
+
+    static Map<BlockPos, BlockState> blocks(AreaBounds hull, PirateRaid.State raid) {
+        var build = new LinkedHashMap<BlockPos, BlockState>();
+        var side = raid.side();
+        var anchor = anchor(hull, raid);
+        for (int along = -4; along <= 4; along++) {
+            int width = Math.abs(along) == 4 ? 1 : 2;
+            for (int across = -width; across <= width; across++) {
+                build.put(local(anchor, side, across, along, 0), Blocks.SPRUCE_PLANKS.getDefaultState());
+                if (Math.abs(along) < 4 && Math.abs(across) == width) {
+                    build.put(local(anchor, side, across, along, -1), Blocks.DARK_OAK_PLANKS.getDefaultState());
+                }
+            }
+        }
+        for (int distance = 1; distance <= 13; distance++) {
+            var bridge = raid.berth().offset(side, distance);
+            for (int width = -1; width <= 1; width++) {
+                build.put(bridge.offset(side.rotateYClockwise(), width), Blocks.OAK_PLANKS.getDefaultState());
+            }
+        }
+        for (int y = 1; y <= 6; y++) build.put(anchor.up(y), Blocks.STRIPPED_DARK_OAK_LOG.getDefaultState());
+        for (int along = -2; along <= 2; along++) {
+            for (int y = 4; y <= 6; y++) {
+                if (along != 0) build.put(local(anchor, side, 0, along, y),
+                        (y == 5 ? Blocks.WHITE_WOOL : Blocks.RED_WOOL).getDefaultState());
+            }
+        }
+        for (int gunner = 0; gunner < PirateRaid.GUNNERS; gunner++) {
+            int along = gunner == 0 ? -2 : 2;
+            build.put(local(anchor, side, -1, along, 1), Blocks.POLISHED_BLACKSTONE.getDefaultState());
+            build.put(muzzle(hull, raid, gunner), Blocks.POLISHED_BLACKSTONE.getDefaultState());
+        }
+        for (int along : new int[]{-3, 3}) {
+            build.put(local(anchor, side, 2, along, 0), Blocks.SEA_LANTERN.getDefaultState());
+        }
+        build.put(loot(hull, raid), Blocks.BARREL.getDefaultState());
+        return build;
+    }
+
+    static Box bounds(Map<BlockPos, BlockState> build) {
+        int minX = Integer.MAX_VALUE, minY = Integer.MAX_VALUE, minZ = Integer.MAX_VALUE;
+        int maxX = Integer.MIN_VALUE, maxY = Integer.MIN_VALUE, maxZ = Integer.MIN_VALUE;
+        for (var pos : build.keySet()) {
+            minX = Math.min(minX, pos.getX()); minY = Math.min(minY, pos.getY()); minZ = Math.min(minZ, pos.getZ());
+            maxX = Math.max(maxX, pos.getX()); maxY = Math.max(maxY, pos.getY()); maxZ = Math.max(maxZ, pos.getZ());
+        }
+        return new Box(minX, minY, minZ, maxX + 1.0, maxY + 3.0, maxZ + 1.0);
+    }
+}

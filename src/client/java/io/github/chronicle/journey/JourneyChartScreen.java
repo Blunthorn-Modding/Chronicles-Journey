@@ -107,11 +107,12 @@ final class JourneyChartScreen extends Screen {
         if (state.reviewing()) {
             button("Back", left + 10, actionY, 62, () -> send(JourneyUi.Action.BACK, ""));
         }
-        String label = state.reviewing() ? "Confirm departure" : "Review departure";
+        String label = state.canContinue() ? "Continue voyage" : state.reviewing() ? "Confirm departure" : "Review departure";
         if (state.reviewing() && !state.ashore().isEmpty()) label += " - Leave " + state.ashore().size() + " ashore";
         ButtonWidget review = button(label, left + (state.reviewing() ? 77 : 10), actionY,
-                detailWidth - (state.reviewing() ? 87 : 20), () -> send(state.reviewing() ? JourneyUi.Action.CONFIRM : JourneyUi.Action.REVIEW, state.selected()));
-        review.active = state.canReview() && !pending && state.selected() != null && !state.selected().isBlank();
+                detailWidth - (state.reviewing() ? 87 : 20), () -> send(state.canContinue() ? JourneyUi.Action.CONTINUE
+                        : state.reviewing() ? JourneyUi.Action.CONFIRM : JourneyUi.Action.REVIEW, state.selected()));
+        review.active = (state.canReview() || state.canContinue()) && !pending && state.selected() != null && !state.selected().isBlank();
 
         int pages = pageCount(detailHeight);
         if (pages > 1) {

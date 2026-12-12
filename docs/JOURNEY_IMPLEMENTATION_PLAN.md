@@ -114,6 +114,10 @@ A controlled replay aimed the rock directly at a navigation table beside a loade
 
 A native client authored a guaranteed Pirate waters route and saw two pillagers on the raider in clear weather. One cannonball hit without changing the block just outside the hull. The defeated gunner and spent shot stayed gone across the server restart. Defeating the second gunner ended the raid early and cleared the raider after arrival with the navigation table intact. A separate replay of a schema 12 severe storm confirmed that storm debris still hits the hull and preserves the navigation table.
 
+6. Replace the raid display hull with a temporary physical ship and gangway. Place the loot and axe guards before opening the stop, and record the open phase so a restart never restocks the barrel. The route sets the boarding window, which uses the voyage clock and a visible Minecraft boss bar. Expiry closes the loot and stops attacks. Require a deliberate continuation at the navigation table after the crew returns, with the original supply debit and live crew inventories. Clear the temporary build only after crew safety and destination checks.
+
+A native client set a 90-second boarding window in the editor, saw the timer, walked across the gangway and took three emeralds. The timer and claimed loot survived a restart. At expiry the client was still on the pirate deck and the gangway remained in place. The navigator returned and selected **Continue voyage**. The ship arrived with the three emeralds, the 24 coal from the original paid transfer and the navigation table intact. The crew used Creative mode for this interaction and recovery test.
+
 Wayfarer's saved crossing had 39 non-air blocks inside its 7-by-5 footprint. The scaling tests schedule one rock at that size, two at 78 blocks and four at 156. A native replay loaded two saved trajectories and observed both 0.55-block rocks change their rotation on the client and hit separate parts of the hull. The journal test verifies that restarting after a claim leaves later impacts pending and that a schema 11 impact retains its original claim.
 
 ## Navigation table and organizer editor

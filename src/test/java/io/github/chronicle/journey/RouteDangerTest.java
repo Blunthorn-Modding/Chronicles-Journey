@@ -87,6 +87,19 @@ final class RouteDangerTest {
                 .getBytes(StandardCharsets.UTF_8)));
     }
 
+    @Test
+    void piratesRoundTripTheAuthoredBoardingWindowAndDefaultOlderRoutes() {
+        var start = new JourneyConfig.Destination("start", "Start", "minecraft:overworld", "start", 1);
+        var finish = new JourneyConfig.Destination("finish", "Finish", "journey:isles", "finish", 2);
+        var danger = new RouteDanger(RouteDanger.Level.PIRATES, 100, true, 181);
+        var route = new JourneyConfig.Route("cross", "start", "finish", 5, List.of(), null, danger);
+        var setup = new JourneyConfig(Map.of("start", start, "finish", finish), List.of(route), List.of(), null);
+        assertEquals(danger, JourneyConfig.decode(setup.encode()).routes().getFirst().danger());
+        String old = new String(setup.encode(), StandardCharsets.UTF_8).replace(",\"raidSeconds\":181", "");
+        assertEquals(300, JourneyConfig.decode(old.getBytes(StandardCharsets.UTF_8)).routes().getFirst().danger().raidSeconds());
+        assertThrows(IllegalArgumentException.class, () -> new RouteDanger(RouteDanger.Level.PIRATES, 100, true, 29));
+    }
+
     private static RandomGenerator rolls(int percentile, int poolIndex) {
         return new RandomGenerator() {
             @Override public long nextLong() { throw new AssertionError("Expected a bounded roll"); }

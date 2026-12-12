@@ -130,6 +130,15 @@ final class JourneyNavigation {
                     }
                 }
                 case BACK, REFRESH -> { }
+                case CONTINUE -> {
+                    var journal = Journey.requireJournal(server);
+                    var passage = journal.current();
+                    if (!journal.inTransit() || passage.transit().raid() == null || !passage.transit().raid().boardable()
+                            || !request.value().equals(passage.id().toString())) throw new IllegalStateException("Open the current boarding stop before continuing.");
+                    Journey.requireDepartureAuthority(player.getCommandSource(), setup.config(), passage.passengers());
+                    JourneyTransit.finish(server, journal, passage);
+                    notice = "The ship has continued to its destination.";
+                }
                 default -> throw new IllegalArgumentException("Unknown chart action.");
             }
         } catch (IllegalArgumentException | IllegalStateException | IOException | CommandSyntaxException failure) {
@@ -163,6 +172,22 @@ final class JourneyNavigation {
         JourneyUi.Chart view;
         try {
             var setup = Journey.requireSetup(server);
+            var journal = Journey.requireJournal(server);
+            if (journal.inTransit()) {
+                var passage = journal.current();
+                var raid = passage.transit().raid();
+                if (raid != null && raid.boardable()) {
+                    boolean canContinue = passage.transit().canDepartAt(JourneyTransit.now(server))
+                            && passage.passengers().travelerIds().contains(player.getUuid())
+                            && (setup.config().crewCanDepart() || Journey.operator(player.getCommandSource()));
+                    view = new JourneyUi.Chart(chart.token, setup.config().vessel().name(), "", passage.id().toString(), List.of(), List.of(),
+                            List.of(), List.of(), List.of(), List.of(), notice.isEmpty() ? JourneyTransit.status(server, passage, false) : notice,
+                            false, false, canContinue);
+                    chart.lastView = view;
+                    ServerPlayNetworking.send(player, JourneyUi.View.chart(view, open));
+                    return;
+                }
+            }
             var dock = Journey.registeredDock(server, setup.config(), Journey.operator(player.getCommandSource()));
             var config = setup.config();
             var executions = Journey.executions(server);

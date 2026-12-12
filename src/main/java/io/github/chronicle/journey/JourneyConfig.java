@@ -423,7 +423,9 @@ record JourneyConfig(Map<String, Destination> destinations, List<Route> routes, 
 
     private static RouteDanger danger(JsonElement value) {
         if (value.isJsonNull()) return null;
-        var row = object(value, "route danger", "level", "chance", "unknown");
+        boolean hasDuration = value.isJsonObject() && value.getAsJsonObject().has("raidSeconds");
+        var row = hasDuration ? object(value, "route danger", "level", "chance", "unknown", "raidSeconds")
+                : object(value, "route danger", "level", "chance", "unknown");
         String name = string(row, "level", 8);
         var level = switch (name) {
             case "low" -> RouteDanger.Level.LOW;
@@ -432,7 +434,10 @@ record JourneyConfig(Map<String, Destination> destinations, List<Route> routes, 
             case "pirates" -> RouteDanger.Level.PIRATES;
             default -> throw new IllegalArgumentException("Route danger level must be low, medium, high or pirates.");
         };
-        return new RouteDanger(level, (int) integer(row.get("chance"), "incident chance", 0, 100), bool(row, "unknown"));
+        int duration = hasDuration ? (int) integer(row.get("raidSeconds"), "raid duration in seconds",
+                RouteDanger.MIN_RAID_SECONDS, RouteDanger.MAX_RAID_SECONDS) : RouteDanger.DEFAULT_RAID_SECONDS;
+        if (hasDuration && level != RouteDanger.Level.PIRATES) throw new IllegalArgumentException("Only Pirate waters can set a raid duration.");
+        return new RouteDanger(level, (int) integer(row.get("chance"), "incident chance", 0, 100), bool(row, "unknown"), duration);
     }
 
     private static JsonElement encodeDanger(RouteDanger danger) {
@@ -441,6 +446,7 @@ record JourneyConfig(Map<String, Destination> destinations, List<Route> routes, 
         row.addProperty("level", danger.level().name().toLowerCase(java.util.Locale.ROOT));
         row.addProperty("chance", danger.chance());
         row.addProperty("unknown", danger.unknown());
+        if (danger.level() == RouteDanger.Level.PIRATES) row.addProperty("raidSeconds", danger.raidSeconds());
         return row;
     }
     private static int offset(JsonObject row, String axis) { return (int) integer(row.get(axis), axis, 0, AreaBounds.MAX_AXIS - 1); }

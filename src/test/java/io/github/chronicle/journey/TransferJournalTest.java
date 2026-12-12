@@ -305,14 +305,40 @@ final class TransferJournalTest {
     }
 
     private void verifyPirateRecovery(byte[] current, UUID id) throws IOException {
-        var path = directory.resolve("pirate-raid.bin");
+        var legacy = new PirateRaid.State(Direction.EAST, 0);
+        var older = TransferJournal.open(writePirateFixture(current, legacy, 13));
+        assertEquals(legacy, older.current().transit().raid());
+        var raid = new PirateRaid.State(Direction.EAST, 0, new BlockPos(0, 120, 0), 300, PirateRaid.Phase.BUILD);
+        var path = writePirateFixture(current, raid, 14);
+        var plan = TransferJournal.open(path);
+        assertTrue(plan.transitActiveAt(500));
+        assertFalse(plan.transitStormAt(500));
+        assertTrue(plan.current().transit().canDepartAt(800));
+        plan.raidPhase(id, PirateRaid.Phase.BUILD, PirateRaid.Phase.OPEN);
+        plan.disableGunner(id, 0, 500);
+        var resumed = TransferJournal.open(path);
+        assertEquals(PirateRaid.Phase.OPEN, resumed.current().transit().raid().phase());
+        assertEquals(300, resumed.current().transit().raid().seconds());
+        assertFalse(resumed.current().transit().raid().armed(0));
+        assertTrue(resumed.current().transit().raid().armed(1));
+        resumed.disableGunner(id, 1, 600);
+        var disarmed = TransferJournal.open(path);
+        assertTrue(disarmed.transitActiveAt(600));
+        assertTrue(disarmed.current().transit().canDepartAt(600));
+        disarmed.raidPhase(id, PirateRaid.Phase.OPEN, PirateRaid.Phase.RETURN);
+        assertFalse(TransferJournal.open(path).transitActiveAt(600));
+    }
+
+    private Path writePirateFixture(byte[] current, PirateRaid.State raid, int schema) throws IOException {
+        var path = directory.resolve("pirate-raid-" + schema + ".bin");
         var source = new String(current, StandardCharsets.ISO_8859_1);
         int incident = source.indexOf("THUNDERSTORM") - Short.BYTES;
         int clock = source.indexOf("minecraft:the_nether", incident) + "minecraft:the_nether".length() + 3 * Integer.BYTES;
         var buffer = new ByteArrayOutputStream();
-        var raid = new PirateRaid.State(Direction.EAST, 0);
         try (var out = new DataOutputStream(buffer)) {
-            out.write(current, 0, incident);
+            out.write(current, 0, Integer.BYTES);
+            out.writeInt(schema);
+            out.write(current, 2 * Integer.BYTES, incident - 2 * Integer.BYTES);
             out.writeUTF("PIRATE_RAID");
             int afterIncident = incident + Short.BYTES + "THUNDERSTORM".length();
             out.write(current, afterIncident, clock - afterIncident);
@@ -321,20 +347,16 @@ final class TransferJournalTest {
             out.writeByte(0);
             out.writeByte(0);
             out.writeBoolean(true);
-            raid.write(out);
+            if (schema == 13) {
+                out.writeUTF(raid.side().getId());
+                out.writeByte(raid.disabled());
+            } else {
+                raid.write(out);
+            }
             out.write(HexFormat.of().parseHex(TransferJournal.fingerprint(buffer.toByteArray())));
         }
         Files.write(path, buffer.toByteArray());
-        var plan = TransferJournal.open(path);
-        assertTrue(plan.transitActiveAt(500));
-        assertFalse(plan.transitStormAt(500));
-        assertFalse(plan.transitActiveAt(800));
-        plan.disableGunner(id, 0, 500);
-        var resumed = TransferJournal.open(path);
-        assertFalse(resumed.current().transit().raid().armed(0));
-        assertTrue(resumed.current().transit().raid().armed(1));
-        resumed.disableGunner(id, 1, 600);
-        assertFalse(TransferJournal.open(path).transitActiveAt(600));
+        return path;
     }
 
     @Test
