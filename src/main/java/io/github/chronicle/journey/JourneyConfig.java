@@ -24,7 +24,7 @@ import java.util.Set;
 /** Authored expedition definitions. Live vessel state belongs to the transfer journal. */
 record JourneyConfig(Map<String, Destination> destinations, List<Route> routes, List<Component> requiredComponents,
                      Vessel vessel, boolean allowAshore, boolean crewCanDepart, boolean shipRespawns,
-                     Map<String, String> bookClues) {
+                     Map<String, String> bookClues, PirateShip.Design pirateShip) {
     static final int MAX_BYTES = 128 * 1024;
     /** Reserved route-cost selector for ordinary consumable food. */
     static final String FOOD_POOL = "#c:foods";
@@ -44,7 +44,13 @@ record JourneyConfig(Map<String, Destination> destinations, List<Route> routes, 
 
     JourneyConfig(Map<String, Destination> destinations, List<Route> routes, List<Component> requiredComponents,
                   Vessel vessel, boolean allowAshore, boolean crewCanDepart, boolean shipRespawns) {
-        this(destinations, routes, requiredComponents, vessel, allowAshore, crewCanDepart, shipRespawns, Map.of());
+        this(destinations, routes, requiredComponents, vessel, allowAshore, crewCanDepart, shipRespawns, Map.of(), null);
+    }
+
+    JourneyConfig(Map<String, Destination> destinations, List<Route> routes, List<Component> requiredComponents,
+                  Vessel vessel, boolean allowAshore, boolean crewCanDepart, boolean shipRespawns,
+                  Map<String, String> bookClues) {
+        this(destinations, routes, requiredComponents, vessel, allowAshore, crewCanDepart, shipRespawns, bookClues, null);
     }
 
     JourneyConfig(Map<String, Destination> destinations, List<Route> routes, List<Component> requiredComponents, Vessel vessel) {
@@ -142,7 +148,7 @@ record JourneyConfig(Map<String, Destination> destinations, List<Route> routes, 
         try { text = StandardCharsets.UTF_8.newDecoder().decode(ByteBuffer.wrap(bytes)).toString(); }
         catch (CharacterCodingException badEncoding) { throw new IllegalArgumentException("Journey configuration must be UTF-8.", badEncoding); }
         JsonObject json = BookConfig.strictObject(text);
-        int schema = (int) integer(json.get("schema"), "schema", 1, 12);
+        int schema = (int) integer(json.get("schema"), "schema", 1, 13);
         boolean editor = schema >= 5;
         JsonObject root = switch (schema) {
             case 1 -> object(json, "configuration", "schema", "destinations", "routes");
@@ -150,6 +156,7 @@ record JourneyConfig(Map<String, Destination> destinations, List<Route> routes, 
             case 5, 6, 7 -> object(json, "configuration", "schema", "destinations", "routes", "requiredComponents", "vessel", "allowAshore", "crewCanDepart");
             case 8, 9 -> object(json, "configuration", "schema", "destinations", "routes", "requiredComponents", "vessel", "allowAshore", "crewCanDepart", "shipRespawns");
             case 10, 11, 12 -> object(json, "configuration", "schema", "destinations", "routes", "requiredComponents", "vessel", "allowAshore", "crewCanDepart", "shipRespawns", "bookClues");
+            case 13 -> object(json, "configuration", "schema", "destinations", "routes", "requiredComponents", "vessel", "allowAshore", "crewCanDepart", "shipRespawns", "bookClues", "pirateShip");
             default -> object(json, "configuration", "schema", "destinations", "routes", "requiredComponents");
         };
 
@@ -193,7 +200,7 @@ record JourneyConfig(Map<String, Destination> destinations, List<Route> routes, 
         Vessel vessel = schema == 4 ? vessel(root.get("vessel"), destinations, schema) : editor ? nullableVessel(root.get("vessel"), destinations, schema) : null;
         return new JourneyConfig(destinations, routes, schema == 1 ? List.of() : components(root, schema), vessel,
                 editor ? bool(root, "allowAshore") : true, editor && bool(root, "crewCanDepart"), schema >= 8 && bool(root, "shipRespawns"),
-                schema >= 10 ? bookClues(root, destinations, vessel) : Map.of());
+                schema >= 10 ? bookClues(root, destinations, vessel) : Map.of(), schema >= 13 ? pirateShip(root.get("pirateShip")) : null);
     }
 
     private static Map<String, String> bookClues(JsonObject root, Map<String, Destination> destinations, Vessel vessel) {
@@ -214,7 +221,7 @@ record JourneyConfig(Map<String, Destination> destinations, List<Route> routes, 
 
     byte[] encode() {
         var root = new JsonObject();
-        root.addProperty("schema", 12);
+        root.addProperty("schema", pirateShip == null ? 12 : 13);
         var destinationsJson = new JsonArray();
         for (Destination destination : destinations.values()) {
             var row = new JsonObject();
@@ -275,6 +282,7 @@ record JourneyConfig(Map<String, Destination> destinations, List<Route> routes, 
             clues.add(row);
         });
         root.add("bookClues", clues);
+        if (pirateShip != null) root.add("pirateShip", encodePirateShip(pirateShip));
         byte[] encoded = root.toString().getBytes(StandardCharsets.UTF_8);
         if (encoded.length > MAX_BYTES) throw new IllegalStateException("Journey configuration exceeds 131,072 bytes.");
         return encoded;
@@ -288,6 +296,15 @@ record JourneyConfig(Map<String, Destination> destinations, List<Route> routes, 
             var store = new JsonObject(); store.addProperty("x", position.x()); store.addProperty("y", position.y()); store.addProperty("z", position.z()); stores.add(store);
         }
         row.add("stores", stores); row.add("chests", encodeAttachments(vessel.chests())); row.add("respawnPoints", encodeAttachments(vessel.respawnPoints())); return row;
+    }
+
+    private static JsonObject encodePirateShip(PirateShip.Design ship) {
+        var row = new JsonObject();
+        row.add("region", encodeAttachment(ship.region()));
+        row.add("guards", encodeAttachments(ship.guards()));
+        row.add("cannons", encodeAttachments(ship.cannons()));
+        row.add("capture", ship.capture() == null ? JsonNull.INSTANCE : new com.google.gson.JsonPrimitive(ship.capture()));
+        return row;
     }
 
     private static JsonArray encodeAttachments(List<Attachment> attachments) {
@@ -356,6 +373,21 @@ record JourneyConfig(Map<String, Destination> destinations, List<Route> routes, 
         return List.copyOf(result);
     }
 
+    private static PirateShip.Design pirateShip(JsonElement value) {
+        if (value.isJsonNull()) return null;
+        var row = object(value, "pirate ship", "region", "guards", "cannons", "capture");
+        var region = singleAttachment(row.get("region"), "pirate ship region");
+        if (region == null) throw new IllegalArgumentException("Choose a pirate ship Region.");
+        var guards = attachments(row, "guards", PirateShip.MAX_GUARDS);
+        var cannons = attachments(row, "cannons", PirateShip.MAX_CANNONS);
+        var ids = new HashSet<String>();
+        for (var marker : guards) if (!ids.add(marker.id())) throw new IllegalArgumentException("Repeated pirate ship marker: " + marker.id());
+        for (var marker : cannons) if (!ids.add(marker.id())) throw new IllegalArgumentException("Repeated pirate ship marker: " + marker.id());
+        String capture = row.get("capture").isJsonNull() ? null : string(row, "capture", 64);
+        if (capture != null && !capture.matches("[0-9a-f]{64}")) throw new IllegalArgumentException("Pirate ship capture must be a SHA-256 reference.");
+        return new PirateShip.Design(region, guards, cannons, capture);
+    }
+
     private static List<Note> notes(JsonObject destination) {
         var result = new ArrayList<Note>();
         for (JsonElement entry : array(destination, "notes", MAX_DESTINATION_NOTES)) {
@@ -388,7 +420,7 @@ record JourneyConfig(Map<String, Destination> destinations, List<Route> routes, 
         for (JsonElement entry : array(root, "requiredComponents", 16)) {
             JsonObject row = switch (schema) {
                 case 8, 9, 10 -> object(entry, "required component", "label", "blocks", "region");
-                case 11, 12 -> object(entry, "required component", "label", "blocks", "region", "minimumPercent", "replacementTag");
+                case 11, 12, 13 -> object(entry, "required component", "label", "blocks", "region", "minimumPercent", "replacementTag");
                 default -> object(entry, "required component", "label", "blocks");
             };
             String label = string(row, "label", 80);

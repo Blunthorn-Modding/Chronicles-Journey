@@ -1,11 +1,13 @@
 package io.github.chronicle.journey;
 
 import io.github.chronicle.core.areas.AreaBounds;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import net.minecraft.block.BlockState;
 import net.minecraft.block.Blocks;
+import net.minecraft.server.MinecraftServer;
 import net.minecraft.util.math.BlockPos;
 import net.minecraft.util.math.Box;
 import net.minecraft.util.math.Direction;
@@ -13,6 +15,47 @@ import net.minecraft.util.math.Direction;
 /** Fixed, temporary build in the empty sky alongside the surveyed vessel. */
 final class PirateDeck {
     private PirateDeck() {}
+
+    static BlockPos templateOrigin(PirateRaid.State raid) {
+        var template = raid.template();
+        var size = template.blocks().bounds();
+        var edge = raid.berth();
+        int x = switch (raid.side()) {
+            case EAST -> edge.getX() + 12;
+            case WEST -> edge.getX() - 11 - size.sizeX();
+            default -> Math.max(0, edge.getX() - size.sizeX() / 2);
+        };
+        int z = switch (raid.side()) {
+            case SOUTH -> edge.getZ() + 12;
+            case NORTH -> edge.getZ() - 11 - size.sizeZ();
+            default -> Math.max(0, edge.getZ() - size.sizeZ() / 2);
+        };
+        int deck = java.util.stream.Stream.concat(template.guards().stream(), template.cannons().stream())
+                .mapToInt(BlockPos::getY).min().orElse(1) - 1;
+        return new BlockPos(x, edge.getY() - deck, z);
+    }
+
+    static Box templateBounds(PirateRaid.State raid) {
+        var min = templateOrigin(raid);
+        var size = raid.template().blocks().bounds();
+        return new Box(min.getX(), min.getY(), min.getZ(), min.getX() + size.sizeX(),
+                min.getY() + size.sizeY() + 2, min.getZ() + size.sizeZ());
+    }
+
+    static Map<BlockPos, BlockState> blocks(MinecraftServer server, AreaBounds hull, PirateRaid.State raid) {
+        if (raid.template() == null) return blocks(hull, raid);
+        var origin = templateOrigin(raid);
+        var snapshot = raid.template().blocks();
+        var min = VesselInspection.position(snapshot.bounds().min());
+        var palette = new HashMap<String, BlockState>();
+        var build = new LinkedHashMap<BlockPos, BlockState>();
+        for (int i = 0; i < snapshot.cells(); i++) {
+            var cell = snapshot.cell(i);
+            var state = palette.computeIfAbsent(cell.blockStateJson(), ignored -> VesselTransfer.decode(server, cell));
+            if (!state.isAir()) build.put(origin.add(VesselTransfer.position(snapshot.bounds(), i).subtract(min)), state);
+        }
+        return build;
+    }
 
     static BlockPos anchor(AreaBounds hull, PirateRaid.State raid) {
         BlockPos edge = raid.berth();
@@ -28,7 +71,13 @@ final class PirateDeck {
     }
 
     static BlockPos muzzle(AreaBounds hull, PirateRaid.State raid, int gunner) {
+        if (raid.template() != null) return gunnerStation(hull, raid, gunner).up();
         return local(anchor(hull, raid), raid.side(), -2, gunner == 0 ? -2 : 2, 1);
+    }
+
+    static BlockPos gunnerStation(AreaBounds hull, PirateRaid.State raid, int gunner) {
+        if (raid.template() != null) return templateOrigin(raid).add(raid.template().cannons().get(gunner));
+        return local(anchor(hull, raid), raid.side(), 0, gunner == 0 ? -2 : 2, 1);
     }
 
     static BlockPos loot(AreaBounds hull, PirateRaid.State raid) {
@@ -77,6 +126,10 @@ final class PirateDeck {
     }
 
     static List<BlockPos> guardStations(AreaBounds hull, PirateRaid.State raid) {
+        if (raid.template() != null) {
+            var origin = templateOrigin(raid);
+            return raid.template().guards().stream().map(origin::add).toList();
+        }
         var anchor = anchor(hull, raid);
         return List.of(local(anchor, raid.side(), -1, -3, 1), local(anchor, raid.side(), -1, 0, 1),
                 local(anchor, raid.side(), -1, 3, 1));

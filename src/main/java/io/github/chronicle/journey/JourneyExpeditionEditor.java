@@ -69,6 +69,9 @@ final class JourneyExpeditionEditor {
             journal.requireEmpty();
             var evidence = journal.current();
             var captured = VesselSites.capture(server, draft, setup.config(), evidence);
+            var pirate = PirateShip.capture(server, captured.pirateShip(), setup.config() == null ? null : setup.config().pirateShip(), sites);
+            captured = new JourneyConfig(captured.destinations(), captured.routes(), captured.requiredComponents(), captured.vessel(),
+                    captured.allowAshore(), captured.crewCanDepart(), captured.shipRespawns(), captured.bookClues(), pirate);
             validate(captured, sites, evidence, Journey.openedClues(server));
             var saved = Journey.saveSetup(server, state.revision(), captured);
             view = view(server, state.token(), saved, "Expedition saved.");

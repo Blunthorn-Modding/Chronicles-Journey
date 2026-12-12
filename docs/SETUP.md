@@ -35,6 +35,15 @@ A severe storm can send tumbling debris toward exposed hull faces. Every 40 bloc
 
 Choose **Pirate waters** to give a route a chance of a pirate stop. Set **Boarding time (seconds)** to 30–1,800 seconds. Existing pirate routes default to five minutes. The raider needs clear, loaded space across open air. Two pillager gunners fire from placeholder cannons while axe-wielding vindicators defend the deck and supply barrel. The crew can take cover aboard their own vessel or cross using their own equipment, such as ender pearls. Use Easy difficulty or higher for hostile defenders.
 
+### Build your own pirate ship
+
+1. Build the raider in a campaign world. Fill the loot chests or barrels with the items you want the crew to find. Register a Core **Region** around the build with enough room for the ship, its fixtures, and the deck markers.
+2. Register a Core **Point** on a clear deck tile for each axe guard, up to 24. Build each cannon from blocks and register a Point beside it where its pillager gunner should stand, up to eight. Shots originate at the gunner's shoulder height. Leave two clear blocks above the solid deck at each marker.
+3. Open **Game setup → Journey expedition → Pirate ship**. Choose the Region, add the guard and cannon Points, then select **Save expedition**. This capture is used on the campaign's Pirate waters routes. Journey places it in its original orientation across an air gap, keeping the lowest marked deck near the crew's deck height.
+4. To change the ship or its loot, edit the original build, select **Recapture ship**, and save. Adding or removing a Point also takes a new capture. Use **Use built-in ship** to switch back to the standard raider.
+
+Each raid begins with a fresh copy. Loot taken during a raid stays taken if the server restarts. Blocks placed inside the raider's Region during the encounter are removed with it. You can leave the guard and cannon lists empty. With no cannons, the boarding timer controls when the voyage can continue. If you expand the transit area for a larger raider, keep the full arrival footprint clear and loaded.
+
 Everyone in the traveling crew sees the boarding timer. When it expires, the cannons stop and the loot barrel closes. The raider stays in place until the crew is aboard their own vessel. Once both cannons are silenced or the timer ends, use **Continue voyage** at the navigation table to resume the paid passage. The second leg has no additional supply charge. For a guaranteed pirate stop in a test world, set the route’s incident chance to 100%.
 
 Operators can see the countdown. The crew sees an underway message with no duration. The ship continues automatically when every traveler is online and standing safely aboard, the vessel is free of fire and the destination is clear. Journey carries the ship and cargo as they actually are at the end of the storm. The second leg is free and the chart only records the planned destination on arrival.

@@ -96,14 +96,16 @@ final class StormDebris {
     static List<Impact> cannonPlan(MinecraftServer server, AreaBounds bounds, PirateRaid.State raid, long start, RandomGenerator random) {
         Direction side = raid.side();
         var targets = exposed(VesselInspection.loadedWorld(server, bounds), bounds, side);
-        if (targets.isEmpty()) return List.of();
+        if (targets.isEmpty() || raid.cannons() == 0) return List.of();
         var shots = new ArrayList<Impact>();
+        int count = raid.template() == null ? 6 : raid.cannons() * 3;
         int first = Math.min(18, raid.seconds() / 5);
-        int interval = (raid.seconds() - first - 4) / 6;
-        for (int i = 0; i < 6; i++) {
-            var muzzle = PirateDeck.muzzle(bounds, raid, i % PirateRaid.GUNNERS);
+        int interval = (raid.seconds() - first - 4) * 20 / count;
+        if (raid.template() == null) interval = interval / 20 * 20;
+        for (int i = 0; i < count; i++) {
+            var muzzle = PirateDeck.muzzle(bounds, raid, i % raid.cannons());
             var candidates = targets.stream().sorted(java.util.Comparator.comparingInt(pos -> pos.getManhattanDistance(muzzle))).limit(5).toList();
-            shots.add(new Impact(start + (first + i * interval) * 20L, candidates.get(random.nextInt(candidates.size())), side, false));
+            shots.add(new Impact(start + first * 20L + i * interval, candidates.get(random.nextInt(candidates.size())), side, false));
         }
         return List.copyOf(shots);
     }
@@ -149,7 +151,7 @@ final class StormDebris {
             if (now < impact.launchAt()) break;
             if (impact.claimed()) continue;
             var flights = FLIGHTS.get(server);
-            if (cannon && !transit.raid().armed(i % PirateRaid.GUNNERS) && (flights == null || !flights.containsKey(i))) continue;
+            if (cannon && !transit.raid().armed(i % transit.raid().cannons()) && (flights == null || !flights.containsKey(i))) continue;
             if (world == null) world = VesselInspection.loadedWorld(server, bounds);
             fly(server, journal, passage, world, bounds, i, impact, now, cannon);
         }
@@ -157,7 +159,8 @@ final class StormDebris {
 
     private static void fly(MinecraftServer server, TransferJournal journal, TransferJournal.Prepared passage,
                             ServerWorld world, AreaBounds bounds, int index, Impact impact, long now, boolean cannon) throws IOException {
-        var muzzle = cannon ? Vec3d.ofCenter(PirateDeck.muzzle(bounds, passage.transit().raid(), index % PirateRaid.GUNNERS)) : null;
+        var raid = passage.transit().raid();
+        var muzzle = cannon ? Vec3d.ofCenter(PirateDeck.muzzle(bounds, raid, index % raid.cannons())) : null;
         var position = muzzle == null ? position(bounds, impact, now) : position(muzzle, impact, now);
         var previous = muzzle == null ? position(bounds, impact, now - 1) : position(muzzle, impact, now - 1);
         var hit = firstContact(world, bounds, previous, position);

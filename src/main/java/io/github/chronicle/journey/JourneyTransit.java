@@ -119,9 +119,8 @@ final class JourneyTransit {
             long clock = now(server);
             var raid = passage.transit().raid();
             if (raid != null && raid.boardable()) {
-                PirateRaid.tick(server, journal, passage, clock);
-                var current = journal.current();
-                if (journal.transitActiveAt(clock) && current.transit().raid().phase() == PirateRaid.Phase.OPEN) {
+                var current = PirateRaid.tick(server, journal, passage, clock);
+                if (current.transit().activeAt(clock) && current.transit().raid().phase() == PirateRaid.Phase.OPEN) {
                     StormDebris.tick(server, journal, current, clock);
                 } else {
                     StormDebris.clear(server);

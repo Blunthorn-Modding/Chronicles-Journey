@@ -216,7 +216,9 @@ final class VesselTransfer {
             var random = ThreadLocalRandom.current();
             var bounds = draft.landingAfter().bounds();
             boolean pirate = incident == RouteDanger.Incident.PIRATE_RAID;
-            var raid = pirate ? PirateRaid.plan(server, bounds, Journey.raidDuration(server, draft.route())) : null;
+            var pendingRaider = draft.transit().raid();
+            var raid = pirate ? PirateRaid.plan(server, bounds, pendingRaider == null ? Journey.raidDuration(server, draft.route())
+                    : pendingRaider.seconds(), pendingRaider == null ? null : pendingRaider.template()) : null;
             int duration = pirate ? (raid == null ? 0 : raid.seconds() * 20) : incident.durationTicks;
             var impacts = raid != null ? StormDebris.cannonPlan(server, bounds, raid, start, random)
                     : StormDebris.plan(server, incident, bounds, start, random);
@@ -299,7 +301,7 @@ final class VesselTransfer {
                 JsonParser.parseString(cell.blockStateJson())).getOrThrow();
     }
 
-    private static void write(MinecraftServer server, ServerWorld world, BlockPos pos, AreaCell cell)
+    static void write(MinecraftServer server, ServerWorld world, BlockPos pos, AreaCell cell)
             throws CommandSyntaxException {
         BlockState desired = decode(server, cell);
         BlockEntity replacement = null;

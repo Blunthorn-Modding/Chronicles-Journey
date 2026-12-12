@@ -1,5 +1,6 @@
 package io.github.chronicle.journey;
 
+import com.mojang.brigadier.exceptions.CommandSyntaxException;
 import io.github.chronicle.core.areas.AreaBounds;
 import java.io.DataInputStream;
 import java.io.DataOutputStream;
@@ -43,12 +44,16 @@ final class PirateRaid {
 
     private PirateRaid() {}
 
-    enum Phase { LEGACY, BUILD, OPEN, RETURN, SKIPPED }
+    enum Phase { LEGACY, PLANNING, BUILD, OPEN, RETURN, SKIPPED }
 
-    record State(Direction side, int disabled, BlockPos berth, int seconds, Phase phase, boolean legacyGangway) {
+    record State(Direction side, int disabled, BlockPos berth, int seconds, Phase phase, boolean legacyGangway,
+                 PirateShip.Template template) {
         State {
-            if (!side.getAxis().isHorizontal() || disabled < 0 || disabled >= 1 << GUNNERS
-                    || (phase == Phase.LEGACY) != (berth == null)
+            int cannons = template == null ? GUNNERS : template.cannons().size();
+            if (!side.getAxis().isHorizontal() || disabled < 0 || disabled >= 1 << cannons
+                    || (phase == Phase.LEGACY || phase == Phase.PLANNING) != (berth == null)
+                    || (phase == Phase.PLANNING && (template == null || disabled != 0))
+                    || (template != null && (phase == Phase.LEGACY || legacyGangway))
                     || seconds < RouteDanger.MIN_RAID_SECONDS || seconds > RouteDanger.MAX_RAID_SECONDS) {
                 throw new IllegalArgumentException("Invalid Journey pirate crew.");
             }
@@ -57,11 +62,18 @@ final class PirateRaid {
 
         State(Direction side, int disabled) { this(side, disabled, null, 110, Phase.LEGACY, false); }
         State(Direction side, int disabled, BlockPos berth, int seconds, Phase phase) { this(side, disabled, berth, seconds, phase, false); }
+        State(Direction side, int disabled, BlockPos berth, int seconds, Phase phase, boolean legacyGangway) {
+            this(side, disabled, berth, seconds, phase, legacyGangway, null);
+        }
+        static State pending(int seconds, PirateShip.Template template) {
+            return new State(Direction.EAST, 0, null, seconds, Phase.PLANNING, false, template);
+        }
         boolean boardable() { return berth != null; }
-        boolean armed(int gunner) { return gunner >= 0 && gunner < GUNNERS && (disabled & (1 << gunner)) == 0; }
-        boolean disarmed() { return disabled == (1 << GUNNERS) - 1; }
-        State disable(int gunner) { return new State(side, disabled | (1 << gunner), berth, seconds, phase, legacyGangway); }
-        State at(Phase next) { return new State(side, disabled, berth, seconds, next, legacyGangway); }
+        int cannons() { return template == null ? GUNNERS : template.cannons().size(); }
+        boolean armed(int gunner) { return gunner >= 0 && gunner < cannons() && (disabled & (1 << gunner)) == 0; }
+        boolean disarmed() { return cannons() != 0 && disabled == (1 << cannons()) - 1; }
+        State disable(int gunner) { return new State(side, disabled | (1 << gunner), berth, seconds, phase, legacyGangway, template); }
+        State at(Phase next) { return new State(side, disabled, berth, seconds, next, legacyGangway, template); }
 
         void write(DataOutputStream out) throws IOException {
             out.writeUTF(side.getId());
@@ -73,16 +85,31 @@ final class PirateRaid {
                 out.writeUTF(phase.name());
                 out.writeBoolean(legacyGangway);
             }
+            out.writeBoolean(template != null);
+            if (template != null) {
+                if (!boardable()) out.writeShort(seconds);
+                template.write(out);
+            }
         }
 
         static State read(DataInputStream in, int schema) throws IOException {
             Direction side = Direction.byId(in.readUTF());
             if (side == null) throw new IOException("Invalid Journey pirate approach.");
             int disabled = in.readUnsignedByte();
-            return schema >= 14 && in.readBoolean()
-                    ? new State(side, disabled, BlockPos.fromLong(in.readLong()), in.readUnsignedShort(), Phase.valueOf(in.readUTF()),
-                    schema == 14 || in.readBoolean())
-                    : new State(side, disabled);
+            if (schema >= 14 && in.readBoolean()) {
+                var berth = BlockPos.fromLong(in.readLong());
+                int seconds = in.readUnsignedShort();
+                var phase = Phase.valueOf(in.readUTF());
+                boolean legacyGangway = schema == 14 || in.readBoolean();
+                var template = schema >= 16 && in.readBoolean() ? PirateShip.Template.read(in) : null;
+                return new State(side, disabled, berth, seconds, phase, legacyGangway, template);
+            }
+            if (schema >= 16 && in.readBoolean()) {
+                int seconds = in.readUnsignedShort();
+                if (disabled != 0 || side != Direction.EAST) throw new IOException("Invalid planned Journey raider.");
+                return pending(seconds, PirateShip.Template.read(in));
+            }
+            return new State(side, disabled);
         }
     }
 
@@ -97,7 +124,7 @@ final class PirateRaid {
         };
     }
 
-    static State plan(MinecraftServer server, AreaBounds bounds, int seconds) {
+    static State plan(MinecraftServer server, AreaBounds bounds, int seconds, PirateShip.Template template) {
         var world = VesselInspection.loadedWorld(server, bounds);
         for (Direction side : List.of(Direction.EAST, Direction.SOUTH, Direction.WEST, Direction.NORTH)) {
             var candidates = new ArrayList<BlockPos>();
@@ -117,53 +144,59 @@ final class PirateRaid {
                 case NORTH -> new BlockPos(fallback.getX(), fallback.getY(), bounds.min().z());
                 default -> throw new IllegalStateException("A pirate approach must be horizontal.");
             });
+            if (template != null) {
+                var raid = new State(side, 0, candidates.getFirst(), seconds, Phase.BUILD, false, template);
+                if (areaAvailable(world, PirateDeck.templateBounds(raid), Map.of())) return raid;
+                continue;
+            }
             for (var pos : candidates) {
                 var raid = new State(side, 0, pos, seconds, Phase.BUILD);
-                if (areaAvailable(world, PirateDeck.blocks(bounds, raid), false)) return raid;
+                if (areaAvailable(world, PirateDeck.bounds(PirateDeck.blocks(bounds, raid)), Map.of())) return raid;
             }
         }
         return null;
     }
 
-    private static boolean areaAvailable(ServerWorld world, Map<BlockPos, BlockState> build, boolean recovering) {
-        var box = PirateDeck.bounds(build);
+    private static boolean areaAvailable(ServerWorld world, Box box, Map<BlockPos, BlockState> recovering) {
         for (var pos : BlockPos.iterate(BlockPos.ofFloored(box.minX, box.minY, box.minZ),
                 BlockPos.ofFloored(box.maxX - 1, box.maxY - 1, box.maxZ - 1))) {
             if (!world.isInBuildLimit(pos) || !world.getWorldBorder().contains(pos)
                     || !world.getChunkManager().isChunkLoaded(pos.getX() >> 4, pos.getZ() >> 4)) return false;
             var live = world.getBlockState(pos);
-            if (!live.isAir() && (!recovering || !live.equals(build.get(pos)))) return false;
+            if (!live.isAir() && !live.equals(recovering.get(pos))) return false;
         }
         return true;
     }
 
-    static void tick(MinecraftServer server, TransferJournal journal, TransferJournal.Prepared passage, long now) throws IOException {
+    static TransferJournal.Prepared tick(MinecraftServer server, TransferJournal journal, TransferJournal.Prepared passage, long now) throws IOException {
         var raid = passage.transit().raid();
-        if (!raid.boardable()) return;
+        if (!raid.boardable()) return passage;
         var hull = passage.landingAfter().bounds();
         var world = VesselInspection.loadedWorld(server, hull);
         var runtime = RUNTIME.computeIfAbsent(server, ignored -> new RaidRuntime());
         if (raid.phase() == Phase.SKIPPED) {
             updateBar(server, passage, runtime, now);
-            return;
+            return passage;
         }
         if (now >= passage.transit().readyAt() || raid.phase() == Phase.RETURN) {
             if (!runtime.lootClosed) {
                 closeLoot(world, journal, passage);
                 runtime.lootClosed = true;
+                passage = journal.current();
             }
             updateBar(server, passage, runtime, now);
-            return;
+            return passage;
         }
         if (raid.phase() == Phase.BUILD) {
-            var build = PirateDeck.blocks(hull, raid);
-            if (!areaAvailable(world, build, true)) {
+            var build = PirateDeck.blocks(server, hull, raid);
+            var area = raid.template() == null ? PirateDeck.bounds(build) : PirateDeck.templateBounds(raid);
+            if (!areaAvailable(world, area, build)) {
                 journal.raidPhase(passage.id(), Phase.BUILD, Phase.SKIPPED);
                 JourneyTransit.tellCrew(server, passage, "The raider cannot get alongside. Use the navigation table to continue.");
-                return;
+                return journal.current();
             }
             try {
-                assemble(world, passage, build);
+                assemble(world, passage, build, area);
                 world.save(null, true, false);
                 journal.raidPhase(passage.id(), Phase.BUILD, Phase.OPEN);
             } catch (IOException | IllegalStateException failure) {
@@ -177,23 +210,26 @@ final class PirateRaid {
         }
         if (server.getTicks() % 10 == 0) alertGuards(world, passage, runtime);
         updateBar(server, passage, runtime, now);
+        return passage;
     }
 
-    private static void assemble(ServerWorld world, TransferJournal.Prepared passage, Map<BlockPos, BlockState> build) {
+    private static void assemble(ServerWorld world, TransferJournal.Prepared passage, Map<BlockPos, BlockState> build, Box area) {
         var hull = passage.landingAfter().bounds();
         var raid = passage.transit().raid();
-        build.forEach((pos, state) -> world.setBlockState(pos, state, Block.NOTIFY_ALL));
-        var loot = world.getBlockEntity(PirateDeck.loot(hull, raid));
-        if (!(loot instanceof Inventory inventory)) throw new IllegalStateException("The pirate supply barrel could not be placed.");
-        inventory.clear();
-        inventory.setStack(0, new ItemStack(Items.BREAD, 12));
-        inventory.setStack(1, new ItemStack(Items.COAL, 16));
-        inventory.setStack(2, new ItemStack(Items.IRON_INGOT, 6));
-        inventory.setStack(3, new ItemStack(Items.EMERALD, 3));
-        inventory.markDirty();
-        var area = PirateDeck.bounds(build);
+        if (raid.template() == null) {
+            build.forEach((pos, state) -> world.setBlockState(pos, state, Block.NOTIFY_ALL));
+            var loot = world.getBlockEntity(PirateDeck.loot(hull, raid));
+            if (!(loot instanceof Inventory inventory)) throw new IllegalStateException("The pirate supply barrel could not be placed.");
+            inventory.clear();
+            inventory.setStack(0, new ItemStack(Items.BREAD, 12));
+            inventory.setStack(1, new ItemStack(Items.COAL, 16));
+            inventory.setStack(2, new ItemStack(Items.IRON_INGOT, 6));
+            inventory.setStack(3, new ItemStack(Items.EMERALD, 3));
+            inventory.markDirty();
+        } else {
+            placeTemplate(world, raid, build);
+        }
         world.getOtherEntities(null, area, actor -> actor.getCommandTags().contains(tag(passage.id()))).forEach(Entity::discard);
-        var anchor = PirateDeck.anchor(hull, raid);
         for (var station : PirateDeck.guardStations(hull, raid)) {
             var guard = EntityType.VINDICATOR.create(world, SpawnReason.EVENT);
             if (guard == null) throw new IllegalStateException("A pirate guard could not be created.");
@@ -201,14 +237,31 @@ final class PirateRaid {
             guard.initialize(world, world.getLocalDifficulty(station), SpawnReason.EVENT, null);
             guard.equipStack(EquipmentSlot.MAINHAND, new ItemStack(Items.IRON_AXE));
             guard.setPersistent();
-            guard.setPositionTarget(anchor, 7);
+            guard.setPositionTarget(raid.template() == null ? PirateDeck.anchor(hull, raid) : station,
+                    raid.template() == null ? 7 : (int) Math.max(area.getLengthX(), area.getLengthZ()));
             guard.addCommandTag(tag(passage.id()));
             if (!world.spawnEntity(guard)) throw new IllegalStateException("A pirate guard could not be placed.");
         }
     }
 
+    private static void placeTemplate(ServerWorld world, State raid, Map<BlockPos, BlockState> build) {
+        var snapshot = raid.template().blocks();
+        var min = VesselInspection.position(snapshot.bounds().min());
+        var origin = PirateDeck.templateOrigin(raid);
+        try {
+            for (int i = 0; i < snapshot.cells(); i++) {
+                var pos = origin.add(VesselTransfer.position(snapshot.bounds(), i).subtract(min));
+                if (build.containsKey(pos)) VesselTransfer.write(world.getServer(), world, pos, snapshot.cell(i));
+            }
+        } catch (CommandSyntaxException invalid) {
+            throw new IllegalStateException("Could not place the captured pirate ship.", invalid);
+        }
+    }
+
     private static void alertGuards(ServerWorld world, TransferJournal.Prepared passage, RaidRuntime runtime) {
-        if (runtime.deck == null) runtime.deck = PirateDeck.bounds(PirateDeck.blocks(passage.landingAfter().bounds(), passage.transit().raid()));
+        var raid = passage.transit().raid();
+        if (runtime.deck == null) runtime.deck = raid.template() == null
+                ? PirateDeck.bounds(PirateDeck.blocks(passage.landingAfter().bounds(), raid)) : PirateDeck.templateBounds(raid);
         var travelers = passage.passengers().travelerIds();
         var boarders = world.getPlayers(player -> player.isAlive() && !player.isCreative() && !player.isSpectator()
                 && travelers.contains(player.getUuid()) && player.getBoundingBox().intersects(runtime.deck));
@@ -223,11 +276,10 @@ final class PirateRaid {
 
     private static void showGunners(ServerWorld world, TransferJournal journal, TransferJournal.Prepared passage, RaidRuntime runtime) {
         var raid = passage.transit().raid();
-        var anchor = PirateDeck.anchor(passage.landingAfter().bounds(), raid);
-        for (int gunner = 0; gunner < GUNNERS; gunner++) {
+        for (int gunner = 0; gunner < raid.cannons(); gunner++) {
             if (!raid.armed(gunner)) continue;
             var actor = new Gunner(world, journal, passage.id(), gunner);
-            actor.refreshPositionAfterTeleport(Vec3d.ofBottomCenter(PirateDeck.local(anchor, raid.side(), 0, gunner == 0 ? -2 : 2, 1)));
+            actor.refreshPositionAfterTeleport(Vec3d.ofBottomCenter(PirateDeck.gunnerStation(passage.landingAfter().bounds(), raid, gunner)));
             float yaw = raid.side().getOpposite().getPositiveHorizontalDegrees();
             actor.setYaw(yaw);
             actor.setHeadYaw(yaw);
@@ -284,8 +336,21 @@ final class PirateRaid {
     }
 
     private static void clearLootAndCrew(ServerWorld world, TransferJournal.Prepared passage) {
-        var loot = PirateDeck.loot(passage.landingAfter().bounds(), passage.transit().raid());
-        if (world.getBlockState(loot).isOf(Blocks.BARREL)) world.setBlockState(loot, Blocks.AIR.getDefaultState(), REMOVE);
+        var raid = passage.transit().raid();
+        if (raid.template() == null) {
+            var loot = PirateDeck.loot(passage.landingAfter().bounds(), raid);
+            if (world.getBlockState(loot).isOf(Blocks.BARREL)) world.setBlockState(loot, Blocks.AIR.getDefaultState(), REMOVE);
+        } else {
+            var snapshot = raid.template().blocks();
+            var min = VesselInspection.position(snapshot.bounds().min());
+            var origin = PirateDeck.templateOrigin(raid);
+            for (int i : snapshot.blockEntities().keySet()) {
+                var authored = VesselTransfer.decode(world.getServer(), snapshot.cell(i));
+                if (!authored.isOf(Blocks.CHEST) && !authored.isOf(Blocks.TRAPPED_CHEST) && !authored.isOf(Blocks.BARREL)) continue;
+                var pos = origin.add(VesselTransfer.position(snapshot.bounds(), i).subtract(min));
+                if (world.getBlockState(pos).isOf(authored.getBlock())) world.setBlockState(pos, Blocks.AIR.getDefaultState(), REMOVE);
+            }
+        }
         var runtime = RUNTIME.get(world.getServer());
         if (runtime != null) runtime.gunners.forEach(Entity::discard);
         for (var actor : world.getEntitiesByType(EntityType.VINDICATOR, guard -> guard.getCommandTags().contains(tag(passage.id())))) {
@@ -300,20 +365,30 @@ final class PirateRaid {
             clear(world.getServer());
             return;
         }
-        var build = PirateDeck.blocks(passage.landingAfter().bounds(), raid);
-        var area = PirateDeck.bounds(build);
+        var build = raid.template() == null ? PirateDeck.blocks(passage.landingAfter().bounds(), raid) : Map.<BlockPos, BlockState>of();
+        var area = raid.template() == null ? PirateDeck.bounds(build) : PirateDeck.templateBounds(raid);
         if (world.getPlayers().stream().anyMatch(player -> !player.isSpectator() && player.getBoundingBox().intersects(area))) {
             throw new IllegalStateException("The pirate ship must be clear of players before continuing.");
         }
-        for (var pos : build.keySet()) {
-            if (!world.getChunkManager().isChunkLoaded(pos.getX() >> 4, pos.getZ() >> 4)) {
-                throw new IllegalStateException("The pirate ship's boarding area is unloaded.");
+        for (int x = (int) area.minX >> 4; x <= (int) (area.maxX - 1) >> 4; x++) {
+            for (int z = (int) area.minZ >> 4; z <= (int) (area.maxZ - 1) >> 4; z++) {
+                if (!world.getChunkManager().isChunkLoaded(x, z)) {
+                    throw new IllegalStateException("The pirate ship's boarding area is unloaded.");
+                }
             }
         }
         closeLoot(world, journal, passage);
-        build.forEach((pos, state) -> {
-            if (world.getBlockState(pos).isOf(state.getBlock())) world.setBlockState(pos, Blocks.AIR.getDefaultState(), REMOVE);
-        });
+        if (raid.template() == null) {
+            build.forEach((pos, state) -> {
+                if (world.getBlockState(pos).isOf(state.getBlock())) world.setBlockState(pos, Blocks.AIR.getDefaultState(), REMOVE);
+            });
+        } else {
+            var origin = PirateDeck.templateOrigin(raid);
+            var size = raid.template().blocks().bounds();
+            for (var pos : BlockPos.iterate(origin, origin.add(size.sizeX() - 1, size.sizeY() - 1, size.sizeZ() - 1))) {
+                if (!world.getBlockState(pos).isAir()) world.setBlockState(pos, Blocks.AIR.getDefaultState(), REMOVE);
+            }
+        }
         world.save(null, true, false);
         clear(world.getServer());
     }
@@ -364,7 +439,8 @@ final class PirateRaid {
                     if (journal.transitActiveAt(now) && current.id().equals(passageId) && current.transit().raid().armed(index)) {
                         journal.disableGunner(passageId, index, now);
                         JourneyTransit.tellCrew(world.getServer(), current, current.transit().raid().disable(index).disarmed()
-                                ? "Both cannons are silent. You can continue at the navigation table once everyone is back aboard."
+                                ? (current.transit().raid().template() == null ? "Both cannons are silent." : "All pirate cannons are silent.")
+                                        + " You can continue at the navigation table once everyone is back aboard."
                                 : "One pirate cannon has gone silent.");
                     }
                 } catch (IOException storage) {

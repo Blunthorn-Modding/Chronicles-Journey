@@ -25,9 +25,9 @@ import java.util.concurrent.ThreadLocalRandom;
 /** World-owned evidence for one prepared move. Publication never applies a world effect. */
 final class TransferJournal {
     private static final int MAGIC = 0x4a545246; // JTRF
-    private static final int SCHEMA = 15;
+    private static final int SCHEMA = 16;
     private static final int CHECKSUM_BYTES = 32;
-    private static final int MAX_BYTES = 8 * 1024 * 1024;
+    private static final int MAX_BYTES = 9 * 1024 * 1024;
     private final AtomicDataFile file;
     private Prepared state;
 
@@ -106,13 +106,19 @@ final class TransferJournal {
     }
 
     Prepared commit(UUID id, VesselInspection.Result live, RouteDanger danger, VesselInspection.Result transitLeg) throws IOException {
+        return commit(id, live, danger, transitLeg, null);
+    }
+
+    Prepared commit(UUID id, VesselInspection.Result live, RouteDanger danger, VesselInspection.Result transitLeg,
+                    PirateRaid.State plannedRaider) throws IOException {
         var draft = requirePrepared(id);
         if (draft.stage() != Stage.PREPARED) throw new IllegalStateException("Only a prepared draft can be committed.");
         draft.verify(live);
         // The stage, live clocks and one crossing outcome share the same atomic write.
         var incident = danger == null ? null : danger.roll(ThreadLocalRandom.current());
         var transit = transitLeg != null && incident != null && incident != RouteDanger.Incident.QUIET
-                ? new Transit(live.landingAfter().bounds(), -1) : null;
+                ? new Transit(live.landingAfter().bounds(), -1, List.of(), 0, List.of(),
+                incident == RouteDanger.Incident.PIRATE_RAID ? plannedRaider : null) : null;
         var firstLeg = transit == null ? live : transitLeg;
         var committed = new Prepared(id, draft.route(), draft.configHash(), firstLeg.source(), firstLeg.landingBefore(), firstLeg.landingAfter(),
                 Stage.PLACING, draft.knownOrigin(), draft.stores(), draft.passengers(), draft.leg(), draft.visited(), incident, transit);
@@ -522,10 +528,15 @@ final class TransferJournal {
                     || debris.stream().anyMatch(impact -> !StormDebris.contains(target, impact.target())))) {
                 throw new IllegalArgumentException("Invalid Journey debris evidence.");
             }
-            if (transit.raid() != null && (stage != Stage.IN_TRANSIT || incident != RouteDanger.Incident.PIRATE_RAID
-                    || !transit.strikes().isEmpty() || debris.stream().anyMatch(impact -> impact.side() != transit.raid().side())
-                    || transit.raid().boardable() && !PirateRaid.onEdge(target, transit.raid().berth(), transit.raid().side()))) {
-                throw new IllegalArgumentException("Invalid Journey pirate evidence.");
+            var raid = transit.raid();
+            if (raid != null) {
+                boolean planning = raid.phase() == PirateRaid.Phase.PLANNING;
+                if (planning != stage.committed() || incident != RouteDanger.Incident.PIRATE_RAID
+                        || !transit.strikes().isEmpty() || !debris.isEmpty() && raid.cannons() == 0
+                        || debris.stream().anyMatch(impact -> impact.side() != raid.side())
+                        || raid.boardable() && !PirateRaid.onEdge(target, raid.berth(), raid.side())) {
+                    throw new IllegalArgumentException("Invalid Journey pirate evidence.");
+                }
             }
         }
 

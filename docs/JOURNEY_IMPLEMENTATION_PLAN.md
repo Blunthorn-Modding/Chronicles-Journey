@@ -122,6 +122,8 @@ A native client set a 90-second boarding window in the editor, saw the timer, wa
 
 A dedicated Multiworld fixture checked the air gap, placed a player on the pirate deck and switched them to Survival. Two vindicators advanced and the player took damage. The native client took the emeralds from the supply barrel and observed a cannonball hit the hull. A restart preserved the remaining time, claimed loot and defeated gunner. Expiry closed the barrel, and the crew returned and continued with the original supply debit. Cleanup removed the raider and preserved a separately placed block in the gap.
 
+8. Add an expedition-wide **Pirate ship** editor page. Capture a Core Region containing the organizer's build and stocked loot containers. Use Core Points for vindicator and cannon positions. Keep the saved snapshot on the server and pin it in the transfer journal before a pirate passage writes either world. Rebuild only at the start of the stop so a restart never restocks that encounter. Expeditions without a custom ship use the built-in raider.
+
 Wayfarer's saved crossing had 39 non-air blocks inside its 7-by-5 footprint. The scaling tests schedule one rock at that size, two at 78 blocks and four at 156. A native replay loaded two saved trajectories and observed both 0.55-block rocks change their rotation on the client and hit separate parts of the hull. The journal test verifies that restarting after a claim leaves later impacts pending and that a schema 11 impact retains its original claim.
 
 ## Navigation table and organizer editor

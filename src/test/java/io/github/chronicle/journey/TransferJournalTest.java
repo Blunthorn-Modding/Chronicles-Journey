@@ -352,13 +352,14 @@ final class TransferJournalTest {
             if (schema == 13) {
                 out.writeUTF(raid.side().getId());
                 out.writeByte(raid.disabled());
-            } else if (schema == 14) {
+            } else if (schema == 14 || schema == 15) {
                 out.writeUTF(raid.side().getId());
                 out.writeByte(raid.disabled());
                 out.writeBoolean(true);
                 out.writeLong(raid.berth().asLong());
                 out.writeShort(raid.seconds());
                 out.writeUTF(raid.phase().name());
+                if (schema == 15) out.writeBoolean(raid.legacyGangway());
             } else {
                 raid.write(out);
             }

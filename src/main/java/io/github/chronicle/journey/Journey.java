@@ -100,7 +100,7 @@ public final class Journey implements ModInitializer {
                     .then(transfer)));
         });
         GameSetupTools.register(new GameSetupTools.Tool("chronicle_journey:expedition", "Journey expedition",
-                "Edit the chart, vessel and passage rules.",
+                "Edit the chart, vessel, pirate ship and passage rules.",
                 List.of(new GameSetupTools.Verb("editor", "Open expedition editor", GameSetupTools.Guard.EDIT, false)),
                 Journey::status, (source, verb) -> JourneyExpeditionEditor.open(source)));
     }
@@ -279,7 +279,7 @@ public final class Journey implements ModInitializer {
         }
     }
 
-    private record VerifiedDraft(VesselInspection.Result evidence, RouteDanger danger) {}
+    private record VerifiedDraft(VesselInspection.Result evidence, RouteDanger danger, PirateShip.Design pirateShip) {}
 
     private static VerifiedDraft verifyDraft(MinecraftServer server, TransferJournal.Prepared draft) throws IOException {
         if (draft.stage() != TransferJournal.Stage.PREPARED) throw new IllegalStateException("Only a prepared draft can be verified.");
@@ -303,7 +303,7 @@ public final class Journey implements ModInitializer {
         }
         var priced = VesselSupplies.quote(server, live, costs, draft.stores()).evidence();
         draft.verifyLanding(priced);
-        return new VerifiedDraft(priced, route.danger());
+        return new VerifiedDraft(priced, route.danger(), setup.config().pirateShip());
     }
 
     static TransferJournal.Prepared prepare(TransferJournal journal, Setup setup, JourneyConfig.Route route, VesselSupplies.Quote supplies,
@@ -401,10 +401,14 @@ public final class Journey implements ModInitializer {
         var live = verified.evidence();
         VesselTransfer.validateSupported(server, live.source(), live.landingBefore(), live.landingAfter());
         var transit = JourneyTransit.plan(server, verified.danger(), live);
+        PirateRaid.State raider = null;
+        if (transit != null && verified.danger().level() == RouteDanger.Level.PIRATES && verified.pirateShip() != null) {
+            raider = PirateRaid.State.pending(verified.danger().raidSeconds(), PirateShip.load(server, verified.pirateShip()));
+        }
         server.getPlayerManager().saveAllPlayerData();
         PassengerTravel.requireSaved(server, passengers, draft.source().bounds());
         var id = draft.id();
-        draft = journal.commit(id, live, verified.danger(), transit);
+        draft = journal.commit(id, live, verified.danger(), transit, raider);
         VesselTransfer.reserve(server, draft);
         while (draft.stage().committed()) draft = VesselTransfer.resume(server, journal, id);
         return draft;

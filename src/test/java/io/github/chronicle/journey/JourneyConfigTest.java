@@ -274,6 +274,24 @@ final class JourneyConfigTest {
     }
 
     @Test
+    void persistsAnAuthoredPirateShipAndRejectsBadCaptureReferences() {
+        var base = new String(decode(VALID).encode(), StandardCharsets.UTF_8);
+        String ship = "{\"region\":{\"id\":\"raider\",\"revision\":3,\"origin\":null},"
+                + "\"guards\":[{\"id\":\"guard_one\",\"revision\":4,\"origin\":null}],"
+                + "\"cannons\":[{\"id\":\"cannon_one\",\"revision\":5,\"origin\":null}],"
+                + "\"capture\":\"" + "a".repeat(64) + "\"}";
+        String authored = base.replace("\"schema\":12", "\"schema\":13");
+        authored = authored.substring(0, authored.length() - 1) + ",\"pirateShip\":" + ship + "}";
+        String authoredConfig = authored;
+        var config = decode(authoredConfig);
+        assertEquals("raider", config.pirateShip().region().id());
+        assertEquals("guard_one", config.pirateShip().guards().getFirst().id());
+        assertEquals("cannon_one", config.pirateShip().cannons().getFirst().id());
+        assertEquals(config, JourneyConfig.decode(config.encode()));
+        assertThrows(IllegalArgumentException.class, () -> decode(authoredConfig.replace("\"capture\":\"" + "a".repeat(64) + "\"", "\"capture\":\"bad\"")));
+    }
+
+    @Test
     void readinessSettingsRoundTripAndOlderComponentsRequireExactFullIntegrity() {
         var config = decode(withComponents("{\"label\":\"Deck\",\"blocks\":[{\"x\":0,\"y\":0,\"z\":0,\"block\":\"minecraft:oak_planks\"}]}"));
         var old = config.requiredComponents().getFirst();
