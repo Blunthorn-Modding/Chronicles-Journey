@@ -40,8 +40,7 @@ final class JourneyNavigation {
         });
         ServerPlayNetworking.registerGlobalReceiver(JourneyUi.Request.ID, (request, context) -> {
             var player = context.player();
-            if (request.action() == JourneyUi.Action.SAVE) JourneyExpeditionEditor.save(context.server(), player, request);
-            else request(context.server(), player, request);
+            if (!JourneyExpeditionEditor.request(context.server(), player, request)) request(context.server(), player, request);
         });
         UseBlockCallback.EVENT.register((player, world, hand, hit) -> {
             if (!(player instanceof ServerPlayerEntity crew) || hand != Hand.MAIN_HAND || crew.isSpectator()

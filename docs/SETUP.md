@@ -10,7 +10,7 @@ Create each landing Point in Chronicle's Locations editor. Use **Regions** to ma
 
 1. In **Islands**, add or select an island in the left list. Give it a name and choose its Core landing Point. Click the chart or enter its X and Y coordinates to place its marker.
 2. In **Routes**, add or select a route by its destination in the left list. Set its origin, destination and distance under **Route**. Add a separate route for the return. In **Costs**, use **Add cost** to choose Fuel, Food or Other item, then select existing costs on the left and edit them on the right. A route with no costs is free. For an island discovery, use **Clues**.
-3. Open **Game setup → Vessel**, register the ship and choose its initial dock and hull Region. In Core's Locations editor, mark each supply chest or barrel with a **Block** site, then choose it with **Add supply chest**. **Add respawn Point** is directly below it. For an engine, mark the whole assembly with a Core Region and select it for a component in **Game setup → Vessel components**. Saving captures the blocks in that Region.
+3. Open **Game setup → Ship**, register the ship and choose its initial dock and hull Region. In Core's Locations editor, mark each supply chest or barrel with a **Block** site, then choose it with **Add supply chest**. **Add respawn Point** is directly below it. For an engine, mark the whole assembly with a Core Region and select it for a component in the **Components** tab. Saving captures the blocks in that Region.
 4. In **Game setup → Journey rules**, choose whether crew may stay ashore, who can confirm departure, and whether ship respawns are enabled. Save each editor to apply its settings.
 
 The left lists support scrolling. Use Core Locations and Regions to mark any new ship fixtures where the ship is currently docked.
@@ -37,12 +37,12 @@ Choose **Pirate waters** to give a route a chance of a pirate stop. Set **Boardi
 
 ### Build your own pirate ship
 
-1. Build the raider outside the crew vessel and docks. Place **Pirate Cannon** blocks from the Creative inventory, up to eight, with a clear standing tile behind or beside each one. The block marks the cannon and Journey finds the gunner position.
-2. In Core **Loot Tables**, make a table of items for the raider. Bind a single chest or barrel to it through **Chests**. A new copy rolls its own loot each raid. Use permanent chests for Core Books & Lore deliveries, which rely on a fixed chest and campaign receipts.
-3. In Core **Regions**, register the hull and the space above its deck. Enable **Saved states** and capture **Start**. Open **Game setup → Pirate ship**, select that Region, and save. Update the Start state in Regions whenever the build changes.
-4. Leave the guard list empty for one axe guard per traveler, up to 24 and limited by safe deck space. To place guards exactly, add one Core Point at each chosen deck tile. These Points replace random placement.
+1. Build the raider outside the crew ship and docks. Place **Pirate Cannon** blocks from the Creative inventory, up to eight, with a clear standing tile behind or beside each.
+2. Register the hull and deck space as a Core Region. Under **Game setup → Pirate ship**, select the Region and save. The first save publishes its **Pirate ship template** from the current build.
+3. In the **Loot** tab, choose a chest or barrel and assign a Core Loot Table. The binding is also visible in Core Chests. **Cannons** shows the captured cannon blocks, their facing and gunner space. Use Core Regions to publish future hull changes, including changes to the locations of cannons or containers.
+4. Leave the guard list empty for one axe guard per traveler, up to 24 and limited by safe deck space. To place guards exactly, add one Core Point at each chosen deck tile.
 
-Raid copies preserve the authored orientation and appear across open air. Each committed raid saves the chosen positions and rolled chest contents. Loot taken before a restart stays taken. A raider with no cannons uses the full boarding timer. Original dev.31 ships can still sail from their existing capture. Capture a Core Start state to adopt cannon blocks and the current authoring workflow.
+Raid copies preserve the authored orientation, appear across open air and roll new loot. Use permanent chests for Core Books & Lore deliveries. Each committed raid saves the chosen positions and rolled chest contents. Loot taken before a restart stays taken. A raider with no cannons uses the full boarding timer. Older authoring data remains readable, and existing saved Start states can seed the Region's pirate template.
 
 Everyone in the traveling crew sees the boarding timer. When it expires, the cannons stop and the loot barrel closes. The raider stays in place until the crew is aboard their own vessel. Once all active cannons are silenced or the timer ends, use **Continue voyage** at the navigation table to resume the paid passage. The second leg has no additional supply charge. For a guaranteed pirate stop in a test world, set the route’s incident chance to 100%.
 
@@ -135,7 +135,7 @@ The crew reads discovered notes in **Notes** on the navigation table. A note app
 
 ## Physical readiness
 
-In **Vessel components**, add a component such as an engine, deck or steering assembly and select its Region. Each of the 16 supported components can capture up to 512 non-air blocks inside the hull. Use blocks supported by the transfer pilot, such as iron blocks and oak planks. The captured pattern follows the hull on later passages. Use **Recapture region** and save after deliberately rebuilding a component.
+In **Ship → Components**, add a component such as an engine, deck or steering assembly and select its Region. Each of the 16 supported components can capture up to 512 non-air blocks inside the hull. Use blocks supported by the transfer pilot, such as iron blocks and oak planks. The captured pattern follows the hull on later passages. Use **Recapture region** and save after deliberately rebuilding a component.
 
 Set **Minimum (%)** to the share of baseline positions that must still match. A four-block deck at 75% can travel with three matching blocks. An engine at 100% needs every captured block. The check compares the exact fraction to the threshold. Decorations outside those positions have no effect on integrity.
 
@@ -143,7 +143,7 @@ Leave **Replacement tag** blank for exact materials. To allow interchangeable pl
 
 The navigation table's **Ship condition** page shows current integrity and the minimum for each component. Inspection also shows block counts and gives a repair location when integrity is below the minimum. Journey checks the live blocks again at confirmation. Damage and repairs move with the ship.
 
-An empty `requiredComponents` list leaves readiness unconfigured. Use the **Vessel components** entry to add components to an existing save. Resolve any prepared transfer before saving editor changes. Recovery of a committed passage uses the snapshots that were already approved.
+An empty `requiredComponents` list leaves readiness unconfigured. Use the **Ship → Components** entry to add components to an existing save. Resolve any prepared transfer before saving editor changes. Recovery of a committed passage uses the snapshots that were already approved.
 
 ## Ship respawns and crew roles
 

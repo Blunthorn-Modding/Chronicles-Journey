@@ -85,6 +85,13 @@ final class VesselTransfer {
     }
 
     static void requireUnbound(MinecraftServer server, AreaBounds source, AreaBounds landing) {
+        var pirate = Journey.pirateDesign(server);
+        if (pirate != null && VesselSites.sites(server).get(pirate.region().id()) instanceof AuthoringSite.Region region) {
+            var template = AreaBounds.from(region);
+            if (VesselInspection.overlaps(template, source) || VesselInspection.overlaps(template, landing)) {
+                throw new IllegalStateException("The pirate ship Region overlaps the crew ship or landing footprint.");
+            }
+        }
         for (var area : AreaChanges.catalog(server).areas().values()) {
             if (VesselInspection.overlaps(area.bounds(), source) || VesselInspection.overlaps(area.bounds(), landing)) {
                 throw new IllegalStateException("Saved Core Region " + area.bounds().regionId() + " overlaps the crew vessel or landing footprint.");

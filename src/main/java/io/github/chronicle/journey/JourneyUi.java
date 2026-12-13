@@ -21,24 +21,24 @@ final class JourneyUi {
         PayloadTypeRegistry.playS2C().register(View.ID, View.CODEC);
     }
 
-    enum Action { SELECT, REFRESH, REVIEW, CONFIRM, BACK, SAVE, CONTINUE }
+    enum Action { SELECT, REFRESH, REVIEW, CONFIRM, BACK, SAVE, CONTINUE, BIND_LOOT, CLEAR_LOOT, CLOSE_EDITOR }
 
     record Request(Action action, UUID token, String value) implements CustomPayload {
-        static final Id<Request> ID = new Id<>(Identifier.of("chronicle_journey", "ui_request_v8"));
+        static final Id<Request> ID = new Id<>(Identifier.of("chronicle_journey", "ui_request_v9"));
         static final PacketCodec<RegistryByteBuf, Request> CODEC = PacketCodec.ofStatic((buf, value) -> {
             buf.writeEnumConstant(value.action);
             buf.writeUuid(value.token);
-            buf.writeString(value.value, value.action == Action.SAVE ? JourneyConfig.MAX_BYTES : 129);
+            buf.writeString(value.value, value.action == Action.SAVE ? JourneyConfig.MAX_BYTES : 256);
         }, buf -> {
             Action action = buf.readEnumConstant(Action.class);
-            return new Request(action, buf.readUuid(), buf.readString(action == Action.SAVE ? JourneyConfig.MAX_BYTES : 129));
+            return new Request(action, buf.readUuid(), buf.readString(action == Action.SAVE ? JourneyConfig.MAX_BYTES : 256));
         });
 
         @Override public Id<Request> getId() { return ID; }
     }
 
     record View(boolean editor, boolean open, String data) implements CustomPayload {
-        static final Id<View> ID = new Id<>(Identifier.of("chronicle_journey", "ui_view_v8"));
+        static final Id<View> ID = new Id<>(Identifier.of("chronicle_journey", "ui_view_v9"));
         static final PacketCodec<RegistryByteBuf, View> CODEC = PacketCodec.ofStatic((buf, value) -> {
             buf.writeBoolean(value.editor);
             buf.writeBoolean(value.open);
@@ -71,9 +71,8 @@ final class JourneyUi {
 
     enum Section {
         EXPEDITION("expedition", "Journey expedition", "Edit islands, routes and discovery clues."),
-        VESSEL("vessel", "Vessel", "Register the crew's ship, supplies and respawn Points."),
-        COMPONENTS("vessel_components", "Vessel components", "Configure departure checks and component integrity."),
-        PIRATES("pirate_ship", "Pirate ship", "Choose the raider's saved Region and optional guard Points."),
+        VESSEL("vessel", "Ship", "Register the crew's ship, supplies, respawn Points and components."),
+        PIRATES("pirate_ship", "Pirate ship", "Choose the raider's Region and manage its loot, cannons and guards."),
         RULES("rules", "Journey rules", "Configure boarding, departure and respawns.");
 
         final String id;
@@ -84,18 +83,34 @@ final class JourneyUi {
             this.label = label;
             this.description = description;
         }
+
+        String savedNotice() {
+            return (this == EXPEDITION ? "Expedition" : label) + " saved.";
+        }
     }
 
     record Editor(UUID token, String revision, String config, List<Site> sites, String notice, boolean editable,
-                  List<DiscoveryChoice> discoveryChoices, List<LoreBook> books, Section section) {
+                  List<DiscoveryChoice> discoveryChoices, List<LoreBook> books, Section section, Pirates pirates) {
         Editor {
             discoveryChoices = discoveryChoices == null ? List.of() : List.copyOf(discoveryChoices);
             books = books == null ? List.of() : List.copyOf(books);
             section = section == null ? Section.EXPEDITION : section;
+            pirates = pirates == null ? new Pirates("", "", false, List.of(), List.of(), List.of()) : pirates;
         }
     }
 
     record LoreBook(String id, String title, String author) {}
+    record Pirates(String region, String status, boolean published, List<LootChest> loot, List<Cannon> cannons,
+                   List<LootChoice> tables) {
+        Pirates {
+            loot = List.copyOf(loot);
+            cannons = List.copyOf(cannons);
+            tables = List.copyOf(tables);
+        }
+    }
+    record LootChest(String key, String label, String position, String table, String status, long revision, boolean editable) {}
+    record Cannon(String label, String position, String facing, String status) {}
+    record LootChoice(String id, String label) {}
     record DiscoveryChoice(String event, String eventLabel, String book, String bookLabel, boolean onOpening) {}
     enum SiteKind { POINT, REGION, CONTAINER }
     record Site(String id, String dimension, long revision, SiteKind kind) {}

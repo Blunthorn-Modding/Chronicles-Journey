@@ -2,7 +2,6 @@ package io.github.chronicle.journey;
 
 import io.github.chronicle.core.areas.AreaBounds;
 import io.github.chronicle.core.areas.AreaChange;
-import io.github.chronicle.core.areas.AreaState;
 import io.github.chronicle.core.server.AreaChanges;
 import io.github.chronicle.core.areas.AreaSnapshot;
 import io.github.chronicle.core.areas.AreaSnapshotCodec;
@@ -31,7 +30,7 @@ import net.minecraft.world.EmptyBlockView;
 final class PirateShip {
     static final int MAX_GUARDS = 24;
     static final int MAX_CANNONS = 8;
-    private static final int MAX_TEMPLATE_BYTES = 1024 * 1024;
+    static final int MAX_TEMPLATE_BYTES = 1024 * 1024;
 
     private PirateShip() {}
 
@@ -94,24 +93,49 @@ final class PirateShip {
     static Design validateDesign(MinecraftServer server, Design requested, Design previous,
                                  java.util.Map<String, AuthoringSite> sites) throws IOException {
         if (requested == null) return null;
-        if (requested.equals(previous) && requested.capture() != null
-                && AreaChanges.forRegion(server, requested.region().id()).flatMap(AreaChange::start).isEmpty()) return previous;
         var region = currentRegion(sites, requested.region());
-        var blocks = savedStart(server, region);
+        if (previous == null || !previous.region().id().equals(region.id())) {
+            if (requested.region().revision() != region.revision()) throw new IllegalStateException("Select the current pirate ship Region.");
+        }
         var design = new Design(new JourneyConfig.Attachment(region.id(), region.revision()), requested.guards(), List.of(), null);
-        plan(server, design, blocks, 0, new java.util.Random(0));
+        var published = PirateTemplates.reference(server, region.id());
+        if (published != null) {
+            if (!published.bounds().matches(region)) throw new IllegalStateException("The Region changed. Update its pirate ship template in Core Regions.");
+            validateBlueprint(server, design, AreaChanges.snapshots(server).load(published));
+            return design;
+        }
+        if (previous != null && previous.region().id().equals(region.id())) {
+            var savedStart = legacyStart(server, region);
+            if (savedStart != null) {
+                var blocks = AreaChanges.snapshots(server).load(savedStart);
+                validateBlueprint(server, design, blocks);
+                PirateTemplates.publish(server, blocks);
+                return design;
+            }
+            if (requested.equals(previous) && previous.capture() != null) return previous;
+        }
+        PirateTemplates.capture(server, region, design);
         return design;
     }
 
     static Template load(MinecraftServer server, Design design, int crew, RandomGenerator random) throws IOException {
-        var areas = AreaChanges.forRegion(server, design.region().id());
-        if (design.capture() != null && areas.flatMap(AreaChange::start).isEmpty()) {
+        var region = currentRegion(VesselSites.sites(server), design.region());
+        if (PirateTemplates.reference(server, region.id()) == null && design.capture() != null && legacyStart(server, region) == null) {
             var template = legacyTemplate(server, design);
             return new Template(PirateLoot.prepare(server, template.blocks(), random), template.guards(), template.cannons(), template.muzzles());
         }
-        var region = currentRegion(VesselSites.sites(server), design.region());
-        var blocks = savedStart(server, region);
+        var blocks = blueprint(server, design);
+        if (!blocks.bounds().matches(region)) throw new IllegalStateException("The Region changed. Update its pirate ship template in Core Regions.");
         return plan(server, design, PirateLoot.prepare(server, blocks, random), crew, random);
+    }
+
+    static AreaSnapshot blueprint(MinecraftServer server, Design design) throws IOException {
+        var region = currentRegion(VesselSites.sites(server), design.region());
+        var reference = PirateTemplates.reference(server, region.id());
+        if (reference == null) reference = legacyStart(server, region);
+        if (reference != null) return AreaChanges.snapshots(server).load(reference);
+        if (design.capture() != null) return legacyTemplate(server, design).blocks();
+        throw new IllegalStateException("Save the pirate ship to capture its first template.");
     }
 
     private static AuthoringSite.Region currentRegion(java.util.Map<String, AuthoringSite> sites, JourneyConfig.Attachment reference) {
@@ -121,29 +145,33 @@ final class PirateShip {
         return region;
     }
 
-    private static AreaSnapshot savedStart(MinecraftServer server, AuthoringSite.Region region) throws IOException {
-        var area = AreaChanges.forRegion(server, region.id()).orElseThrow(() ->
-                new IllegalStateException("Enable Saved states in Core Regions and capture Start for the pirate ship."));
-        if (!area.bounds().matches(region) || area.start().isEmpty()) {
-            throw new IllegalStateException("Capture Start for the current pirate ship Region in Core Regions.");
-        }
-        var reference = area.requireSnapshot(AreaState.START);
+    private static io.github.chronicle.core.areas.SnapshotRef legacyStart(MinecraftServer server, AuthoringSite.Region region) {
+        var reference = AreaChanges.forRegion(server, region.id()).filter(area -> area.bounds().matches(region))
+                .flatMap(AreaChange::start).orElse(null);
+        if (reference == null) return null;
         if (reference.cells() > VesselInspection.MAX_CELLS || reference.encodedBytes() > MAX_TEMPLATE_BYTES) {
             throw new IllegalArgumentException("The pirate ship Start state may cover up to 4,096 cells and 1 MiB.");
         }
-        return AreaChanges.snapshots(server).load(reference);
+        return reference;
     }
 
     private static Template legacyTemplate(MinecraftServer server, Design design) throws IOException {
         var bytes = new AtomicDataFile(path(server, design.capture()), MAX_TEMPLATE_BYTES).load();
         if (bytes == null || !fingerprint(bytes).equals(design.capture())) {
-            throw new IOException("The old pirate ship capture is unavailable. Capture Start in Core Regions.");
+            throw new IOException("The old pirate ship capture is unavailable. Update its pirate ship template in Core Regions.");
         }
         try (var input = new DataInputStream(new ByteArrayInputStream(bytes))) {
             var template = Template.read(input, false);
             if (input.available() != 0) throw new IOException("Unexpected data after pirate ship snapshot.");
             return template;
         }
+    }
+
+    static void validateBlueprint(MinecraftServer server, Design design, AreaSnapshot snapshot) {
+        if (AreaSnapshotCodec.encode(snapshot).ref().encodedBytes() > MAX_TEMPLATE_BYTES) {
+            throw new IllegalArgumentException("The pirate ship template exceeds 1 MiB.");
+        }
+        plan(server, design, snapshot, 0, new java.util.Random(0));
     }
 
     private static Template plan(MinecraftServer server, Design design, AreaSnapshot blocks, int crew, RandomGenerator random) {
@@ -154,10 +182,11 @@ final class PirateShip {
         for (int i = 0; i < blocks.cells(); i++) {
             var cell = blocks.cell(i);
             var state = palette.computeIfAbsent(cell.blockStateJson(), ignored -> VesselTransfer.decode(server, cell));
-            if (!state.getFluidState().isEmpty()) throw new IllegalStateException("Remove fluids from the pirate ship Start state.");
+            if (!state.getFluidState().isEmpty()) throw new IllegalStateException("Remove fluids from the pirate ship template at "
+                    + VesselTransfer.position(bounds, i).toShortString() + ".");
             if (!state.isAir()) build.put(VesselTransfer.position(bounds, i).subtract(min), state);
         }
-        if (build.isEmpty()) throw new IllegalStateException("The pirate ship Start state contains no blocks.");
+        if (build.isEmpty()) throw new IllegalStateException("The pirate ship template contains no blocks.");
         var safeTiles = new ArrayList<BlockPos>();
         for (var entry : build.entrySet()) {
             var floor = entry.getKey();
@@ -182,16 +211,24 @@ final class PirateShip {
             if (!PirateCannon.isCannon(entry.getValue())) continue;
             if (cannons.size() == MAX_CANNONS) throw new IllegalStateException("A pirate ship may carry up to eight cannons.");
             var cannon = entry.getKey();
-            var facing = PirateCannon.facing(entry.getValue());
-            var station = List.of(cannon.offset(facing.getOpposite()), cannon.offset(facing.rotateYClockwise()),
-                    cannon.offset(facing.rotateYCounterclockwise())).stream().filter(safeTiles::contains).findFirst().orElseThrow(() ->
-                    new IllegalStateException("Leave a clear deck tile behind or beside the pirate cannon at " + min.add(cannon).toShortString() + "."));
+            var station = cannonStation(cannon, entry.getValue(), safeTiles);
+            if (station == null) throw new IllegalStateException("Leave a clear deck tile behind or beside the pirate cannon at "
+                    + min.add(cannon).toShortString() + ".");
             safeTiles.remove(station);
             cannons.add(station);
             muzzles.add(cannon);
         }
         if (guards.isEmpty()) guards.addAll(randomGuards(safeTiles, crew, random));
         return new Template(blocks, guards, cannons, muzzles);
+    }
+
+    static BlockPos cannonStation(BlockPos cannon, BlockState state, java.util.Collection<BlockPos> safeTiles) {
+        var facing = PirateCannon.facing(state);
+        for (var direction : List.of(facing.getOpposite(), facing.rotateYClockwise(), facing.rotateYCounterclockwise())) {
+            var tile = cannon.offset(direction);
+            if (safeTiles.contains(tile)) return tile;
+        }
+        return null;
     }
 
     static List<BlockPos> randomGuards(List<BlockPos> safeTiles, int crew, RandomGenerator random) {

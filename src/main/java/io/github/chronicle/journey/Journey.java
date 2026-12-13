@@ -63,6 +63,7 @@ public final class Journey implements ModInitializer {
         JourneyUi.register();
         PirateCannon.register();
         if (PackagedScenarios.selected().filter(SCENARIO::equals).isEmpty()) return;
+        PirateTemplates.register();
         JourneyNavigation.register();
         ServerTickEvents.END_SERVER_TICK.register(server -> JourneyTransit.tick(server, JOURNALS.get(server)));
         CampaignRuntimeLifecycle.onLoad(Journey::load);
@@ -663,6 +664,11 @@ public final class Journey implements ModInitializer {
     }
 
     record Setup(JourneyConfig config, String configHash, String problem, AtomicDataFile storage) {}
+
+    static PirateShip.Design pirateDesign(MinecraftServer server) {
+        var setup = SETUPS.get(server);
+        return setup == null || setup.config() == null ? null : setup.config().pirateShip();
+    }
 
     private record Admission(Set<UUID> travelers, Set<UUID> reconnecting, AreaBounds source, AreaBounds landing) {}
 

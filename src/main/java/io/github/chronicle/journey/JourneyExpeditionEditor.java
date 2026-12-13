@@ -55,16 +55,20 @@ final class JourneyExpeditionEditor {
         EDITORS.remove(handler);
     }
 
-    static void save(MinecraftServer server, ServerPlayerEntity player, JourneyUi.Request request) {
+    static boolean request(MinecraftServer server, ServerPlayerEntity player, JourneyUi.Request request) {
         var state = EDITORS.get(player.networkHandler);
-        if (state == null || !state.token().equals(request.token())) return;
+        if (state == null || !state.token().equals(request.token())) return false;
+        if (request.action() == JourneyUi.Action.CLOSE_EDITOR) {
+            close(player.networkHandler);
+            return true;
+        }
         var source = player.getCommandSource();
         var denied = GameSetupTools.guardReason(source, GameSetupTools.Guard.EDIT);
         if (denied != null) {
             EDITORS.remove(player.networkHandler);
             ServerPlayNetworking.send(player, JourneyUi.View.editor(new JourneyUi.Editor(state.token(), "", "", List.of(), denied, false,
-                    List.of(), List.of(), state.section()), false));
-            return;
+                    List.of(), List.of(), state.section(), null), false));
+            return true;
         }
         JourneyUi.Editor view;
         try {
@@ -72,38 +76,58 @@ final class JourneyExpeditionEditor {
             if (!state.revision().equals(setup.configHash())) {
                 throw new IllegalStateException("Another editor saved the expedition. Reopen to review that version.");
             }
-            var previous = setup.config() == null ? JourneyConfig.empty() : setup.config();
-            var draft = scope(state.section(), JourneyConfig.decode(request.value().getBytes(StandardCharsets.UTF_8)), previous);
-            if (state.section() == JourneyUi.Section.EXPEDITION) {
-                validateNoteClues(server, draft, previous);
-                validateBookClues(server, draft, previous);
-            }
-            var sites = AuthoringRuntime.get(server).service().state().sites();
-            var journal = Journey.requireJournal(server);
-            journal.requireEmpty();
-            var evidence = journal.current();
-            var captured = VesselSites.capture(server, draft, setup.config(), evidence);
-            if (state.section() == JourneyUi.Section.PIRATES) {
-                var pirate = PirateShip.validateDesign(server, captured.pirateShip(), previous.pirateShip(), sites);
-                captured = new JourneyConfig(captured.destinations(), captured.routes(), captured.requiredComponents(), captured.vessel(),
-                        captured.allowAshore(), captured.crewCanDepart(), captured.shipRespawns(), captured.bookClues(), pirate);
-            }
-            validate(captured, sites, evidence, Journey.openedClues(server));
-            var saved = Journey.saveSetup(server, state.revision(), captured);
-            view = view(server, state.token(), saved, "Expedition saved.", state.section());
+            view = switch (request.action()) {
+                case SAVE -> save(server, state, setup, request.value());
+                case REFRESH -> view(server, state.token(), setup, "", state.section());
+                case BIND_LOOT, CLEAR_LOOT -> {
+                    if (state.section() != JourneyUi.Section.PIRATES || setup.config() == null) {
+                        throw new IllegalStateException("Open Pirate ship setup to edit pirate loot.");
+                    }
+                    Journey.requireJournal(server).requireEmpty();
+                    String notice = PirateFixtures.edit(source, setup.config().pirateShip(), request.action(), request.value());
+                    yield view(server, state.token(), setup, notice, state.section());
+                }
+                default -> throw new IllegalArgumentException("Unknown setup action.");
+            };
             EDITORS.put(player.networkHandler, view);
         } catch (IllegalArgumentException | IllegalStateException | IOException failure) {
             view = new JourneyUi.Editor(state.token(), state.revision(), state.config(), state.sites(), JourneyNavigation.message(failure), true,
-                    state.discoveryChoices(), state.books(), state.section());
+                    state.discoveryChoices(), state.books(), state.section(), state.pirates());
         }
         ServerPlayNetworking.send(player, JourneyUi.View.editor(view, false));
+        return true;
+    }
+
+    private static JourneyUi.Editor save(MinecraftServer server, JourneyUi.Editor state, Journey.Setup setup, String value) throws IOException {
+        var previous = setup.config() == null ? JourneyConfig.empty() : setup.config();
+        var draft = scope(state.section(), JourneyConfig.decode(value.getBytes(StandardCharsets.UTF_8)), previous);
+        if (state.section() == JourneyUi.Section.EXPEDITION) {
+            validateNoteClues(server, draft, previous);
+            validateBookClues(server, draft, previous);
+        }
+        var sites = AuthoringRuntime.get(server).service().state().sites();
+        var journal = Journey.requireJournal(server);
+        journal.requireEmpty();
+        var evidence = journal.current();
+        var captured = VesselSites.capture(server, draft, setup.config(), evidence);
+        validate(captured, sites, evidence, Journey.openedClues(server));
+        if (state.section() == JourneyUi.Section.PIRATES) {
+            if (io.github.chronicle.core.server.RuntimeHolds.reason(server) != null) {
+                throw new IllegalStateException("Finish pending operations before updating the pirate ship.");
+            }
+            var pirate = PirateShip.validateDesign(server, captured.pirateShip(), previous.pirateShip(), sites);
+            captured = new JourneyConfig(captured.destinations(), captured.routes(), captured.requiredComponents(), captured.vessel(),
+                    captured.allowAshore(), captured.crewCanDepart(), captured.shipRespawns(), captured.bookClues(), pirate);
+        }
+        var saved = Journey.saveSetup(server, state.revision(), captured);
+        return view(server, state.token(), saved, state.section().savedNotice(), state.section());
     }
 
     private static JourneyConfig scope(JourneyUi.Section section, JourneyConfig edited, JourneyConfig previous) {
         var chart = section == JourneyUi.Section.EXPEDITION ? edited : previous;
         var rules = section == JourneyUi.Section.RULES ? edited : previous;
         return new JourneyConfig(chart.destinations(), chart.routes(),
-                section == JourneyUi.Section.COMPONENTS ? edited.requiredComponents() : previous.requiredComponents(),
+                section == JourneyUi.Section.VESSEL ? edited.requiredComponents() : previous.requiredComponents(),
                 section == JourneyUi.Section.VESSEL ? edited.vessel() : previous.vessel(),
                 rules.allowAshore(), rules.crewCanDepart(), rules.shipRespawns(), chart.bookClues(),
                 section == JourneyUi.Section.PIRATES ? edited.pirateShip() : previous.pirateShip());
@@ -133,10 +157,14 @@ final class JourneyExpeditionEditor {
         var clues = config.bookClues().entrySet().stream().filter(entry -> entry.getValue().equals(dock.destination())).toList();
         if (!clues.isEmpty() && clues.stream().noneMatch(entry -> openedClues.contains(
                 new BookClueProgress.Opening(entry.getKey(), entry.getValue())))) {
-            throw new IllegalArgumentException("The vessel's current dock needs to stay visible.");
+            throw new IllegalArgumentException("The ship's current dock needs to stay visible.");
         }
         var bounds = dock.bounds();
-        if (bounds.cells() > VesselInspection.MAX_CELLS) throw new IllegalArgumentException("The vessel Region may cover up to 4,096 blocks.");
+        if (config.pirateShip() != null && sites.get(config.pirateShip().region().id()) instanceof AuthoringSite.Region pirateRegion
+                && VesselInspection.overlaps(bounds, AreaBounds.from(pirateRegion))) {
+            throw new IllegalArgumentException("The pirate ship Region overlaps the crew ship. Choose a separate Region.");
+        }
+        if (bounds.cells() > VesselInspection.MAX_CELLS) throw new IllegalArgumentException("The ship Region may cover up to 4,096 blocks.");
         for (var store : config.vessel().stores()) requireInside(bounds, store.x(), store.y(), store.z(), "Supply store");
         for (var component : config.requiredComponents()) {
             for (var block : component.blocks()) {
@@ -190,8 +218,9 @@ final class JourneyExpeditionEditor {
                     case AuthoringSite.Region ignored -> JourneyUi.SiteKind.REGION;
                     case AuthoringSite.Anchor ignored -> JourneyUi.SiteKind.CONTAINER;
                 })).toList();
+        var pirates = section == JourneyUi.Section.PIRATES ? PirateFixtures.view(server, config.pirateShip()) : null;
         return new JourneyUi.Editor(token, setup.configHash(), new String(config.encode(), StandardCharsets.UTF_8), sites, notice, true,
-                discoveryChoices(server), books(server), section);
+                discoveryChoices(server), books(server), section, pirates);
     }
 
     private static List<JourneyUi.LoreBook> books(MinecraftServer server) {

@@ -2,6 +2,8 @@ package io.github.chronicle.journey;
 
 import io.github.chronicle.core.authoring.AuthoringSite;
 import io.github.chronicle.core.authoring.BlockPosition;
+import io.github.chronicle.core.client.CompanionSetupScreen;
+import io.github.chronicle.core.client.CoreMenuScreen;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -25,20 +27,22 @@ import net.minecraft.util.Formatting;
 import net.minecraft.util.Identifier;
 
 /** Local, typed organizer draft for a Journey expedition. The server validates every save. */
-final class JourneyEditorScreen extends Screen {
+final class JourneyEditorScreen extends Screen implements CompanionSetupScreen {
     private static final int MAP_X = 1000;
     private static final int MAP_Y = 1000;
     private final Screen parent;
     private JourneyUi.Editor state;
     private Draft draft;
     private Page page = Page.ISLANDS;
-    private int destination, route, cost, component, vesselEntry, pirateEntry, rulesEntry, sidebarOffset;
+    private int destination, route, cost, component, vesselEntry, pirateEntry, pirateLoot, pirateCannon, rulesEntry, sidebarOffset;
     private int costOffset, discoveryOffset;
     private int noteIndex, noteOffset;
     private int clueBook;
     private List<JourneyUi.LoreBook> clueBooks = List.of();
     private boolean islandNotes;
     private RoutePane routePane = RoutePane.ROUTE;
+    private ShipPane shipPane = ShipPane.SHIP;
+    private PiratePane piratePane = PiratePane.SHIP;
     private boolean addingCost;
     private String notice = "";
     private static final int FORM_WIDTH = 860;
@@ -52,7 +56,6 @@ final class JourneyEditorScreen extends Screen {
         this.page = switch (state.section()) {
             case EXPEDITION -> Page.ISLANDS;
             case VESSEL -> Page.VESSEL;
-            case COMPONENTS -> Page.READINESS;
             case PIRATES -> Page.PIRATE_SHIP;
             case RULES -> Page.RULES;
         };
@@ -65,7 +68,7 @@ final class JourneyEditorScreen extends Screen {
         state = update;
         pending = false;
         pendingTicks = 0;
-        if ("Expedition saved.".equals(update.notice())) draft = Draft.read(update.config());
+        if (update.section().savedNotice().equals(update.notice())) draft = Draft.read(update.config());
         if (!update.notice().isBlank()) notice = update.notice();
         clearAndInit();
     }
@@ -82,6 +85,8 @@ final class JourneyEditorScreen extends Screen {
         }
         int panel = panelWidth(), left = panelLeft(), top = panelTop();
         if (state.section() == JourneyUi.Section.EXPEDITION) addChartTabs(panel, left, top);
+        else if (state.section() == JourneyUi.Section.VESSEL) addShipTabs(panel, left, top);
+        else if (state.section() == JourneyUi.Section.PIRATES) addPirateTabs(panel, left, top);
         addPageBody(panel, left, top + 45);
     }
 
@@ -102,6 +107,33 @@ final class JourneyEditorScreen extends Screen {
         }
     }
 
+    private void addShipTabs(int panel, int left, int top) {
+        int tabWidth = (panel - 2) / 2;
+        sectionTab(ShipPane.SHIP.label, left, top + 23, tabWidth, shipPane == ShipPane.SHIP,
+                () -> { shipPane = ShipPane.SHIP; sidebarOffset = 0; clearAndInit(); });
+        sectionTab(ShipPane.COMPONENTS.label, left + tabWidth + 2, top + 23, panel - tabWidth - 2,
+                shipPane == ShipPane.COMPONENTS,
+                () -> { shipPane = ShipPane.COMPONENTS; sidebarOffset = 0; clearAndInit(); });
+    }
+
+    private void addPirateTabs(int panel, int left, int top) {
+        PiratePane[] panes = PiratePane.values();
+        int tabX = left;
+        for (int index = 0; index < panes.length; index++) {
+            PiratePane pane = panes[index];
+            int tabWidth = index == panes.length - 1 ? left + panel - tabX : (panel - 6) / panes.length;
+            sectionTab(pane.label, tabX, top + 23, tabWidth, piratePane == pane,
+                    () -> { piratePane = pane; sidebarOffset = 0; clearAndInit(); });
+            tabX += tabWidth + 2;
+        }
+    }
+
+    private void sectionTab(String label, int x, int y, int width, boolean selected, Runnable action) {
+        var tab = button(label, x, y, width, action, true);
+        tab.active = !pending;
+        if (selected) markSelected(tab);
+    }
+
     private void addPageBody(int panel, int left, int bodyTop) {
         int sidebar = sidebarWidth();
         int detailsLeft = left + sidebar + 6;
@@ -111,8 +143,8 @@ final class JourneyEditorScreen extends Screen {
             case ISLANDS -> islands(detailsLeft, bodyTop, detailsWidth);
             case CLUES -> clues(detailsLeft, bodyTop, detailsWidth);
             case ROUTES -> routes(detailsLeft, bodyTop, detailsWidth);
-            case VESSEL -> vessel(detailsLeft, bodyTop, detailsWidth);
-            case PIRATE_SHIP -> pirateShip(detailsLeft, bodyTop, detailsWidth);
+            case VESSEL -> ship(detailsLeft, bodyTop, detailsWidth);
+            case PIRATE_SHIP -> pirateSetup(detailsLeft, bodyTop, detailsWidth);
             case RULES -> rules(detailsLeft, bodyTop, detailsWidth);
             case READINESS -> readiness(detailsLeft, bodyTop, detailsWidth);
         }
@@ -124,16 +156,17 @@ final class JourneyEditorScreen extends Screen {
     private void addSidebar(int x, int y, int width, int height) {
         List<String> entries = sidebarEntries();
         int rowsTop = y;
-        if (page != Page.RULES && !(page == Page.PIRATE_SHIP && draft.pirateShip != null)) {
-            button(sidebarAddLabel(), x, y, width, this::addSidebarEntry, editable() && canAddSidebarEntry());
+        if (page != Page.RULES && page != Page.PIRATE_SHIP) {
+            String addLabel = page == Page.VESSEL && shipPane == ShipPane.COMPONENTS ? "Add component" : sidebarAddLabel();
+            button(addLabel, x, y, width, this::addSidebarEntry, editable() && canAddSidebarEntry());
             rowsTop += 22;
         }
-        if (page == Page.VESSEL && draft.vessel != null) {
+        if (page == Page.VESSEL && shipPane == ShipPane.SHIP && draft.vessel != null) {
             button("Add respawn Point", x, rowsTop, width, () -> chooseRespawn(draft.vessel),
                     draft.vessel.respawnPoints.size() < JourneyConfig.Vessel.MAX_RESPAWN_POINTS);
             rowsTop += 22;
         }
-        if (page == Page.PIRATE_SHIP && draft.pirateShip != null) {
+        if (page == Page.PIRATE_SHIP && piratePane == PiratePane.GUARDS && draft.pirateShip != null) {
             button("Add guard Point", x, rowsTop, width, () -> choosePirateGuard(draft.pirateShip),
                     draft.pirateShip.guards.size() < PirateShip.MAX_GUARDS && editable());
             rowsTop += 22;
@@ -192,7 +225,8 @@ final class JourneyEditorScreen extends Screen {
                 boolean shared = draft.routes.stream().anyMatch(other -> other != path && other.to.equals(path.to));
                 return shared ? destinationLabel + " ← " + islandLabel(path.from) : destinationLabel;
             }).toList();
-            case VESSEL -> vesselEntries();
+            case VESSEL -> shipPane == ShipPane.SHIP ? vesselEntries()
+                    : draft.components.stream().map(value -> value.label).toList();
             case PIRATE_SHIP -> pirateEntries();
             case RULES -> List.of("Boarding", "Departure", "Respawns");
             case READINESS -> draft.components.stream().map(value -> value.label).toList();
@@ -205,8 +239,8 @@ final class JourneyEditorScreen extends Screen {
             case CLUES -> "Find book";
             case ROUTES -> "Add route";
             case READINESS -> "Add component";
-            case VESSEL -> draft.vessel == null ? "Register vessel" : "Add supply chest";
-            case PIRATE_SHIP -> "Use custom ship";
+            case VESSEL -> draft.vessel == null ? "Register ship" : "Add supply chest";
+            case PIRATE_SHIP -> "";
             case RULES -> throw new IllegalStateException("Rules has no add action.");
         };
     }
@@ -214,10 +248,10 @@ final class JourneyEditorScreen extends Screen {
     private boolean canAddSidebarEntry() {
         if (page == Page.CLUES) return !clueBooks.isEmpty();
         if (page == Page.ROUTES) return draft.destinations.size() >= 2;
-        if (page == Page.VESSEL && draft.vessel != null) {
+        if (page == Page.VESSEL && shipPane == ShipPane.SHIP && draft.vessel != null) {
             return draft.vessel.stores.size() + draft.vessel.chests.size() < JourneyConfig.Vessel.MAX_STORES;
         }
-        if (page == Page.PIRATE_SHIP && draft.pirateShip != null) return false;
+        if (page == Page.PIRATE_SHIP) return false;
         return true;
     }
 
@@ -247,17 +281,18 @@ final class JourneyEditorScreen extends Screen {
             }
             case READINESS -> { draft.components.add(new Component("New component")); component = draft.components.size() - 1; }
             case VESSEL -> {
+                if (shipPane == ShipPane.COMPONENTS) {
+                    draft.components.add(new Component("New component"));
+                    component = draft.components.size() - 1;
+                    return;
+                }
                 if (draft.vessel != null) {
                     chooseContainer(draft.vessel);
                     return;
                 }
                 draft.vessel = new Vessel("Wayfarer", firstIsland(), "", 0);
             }
-            case PIRATE_SHIP -> pickSite(JourneyUi.SiteKind.REGION, site -> {
-                draft.pirateShip = new PirateShipDraft();
-                draft.pirateShip.region = new JourneyConfig.Attachment(site.id(), site.revision());
-                pirateEntry = 0;
-            });
+            case PIRATE_SHIP -> { }
             case RULES -> { }
         }
         clearAndInit();
@@ -273,8 +308,18 @@ final class JourneyEditorScreen extends Screen {
             }
             case CLUES -> clueBook = selected;
             case ROUTES -> selectRoute(selected);
-            case VESSEL -> vesselEntry = selected;
-            case PIRATE_SHIP -> pirateEntry = selected;
+            case VESSEL -> {
+                if (shipPane == ShipPane.SHIP) vesselEntry = selected;
+                else component = selected;
+            }
+            case PIRATE_SHIP -> {
+                switch (piratePane) {
+                    case LOOT -> pirateLoot = selected;
+                    case CANNONS -> pirateCannon = selected;
+                    case GUARDS -> pirateEntry = selected;
+                    case SHIP -> { }
+                }
+            }
             case RULES -> rulesEntry = selected;
             case READINESS -> component = selected;
         }
@@ -300,8 +345,13 @@ final class JourneyEditorScreen extends Screen {
             case ISLANDS -> destination;
             case CLUES -> clueBook;
             case ROUTES -> route;
-            case VESSEL -> vesselEntry;
-            case PIRATE_SHIP -> pirateEntry;
+            case VESSEL -> shipPane == ShipPane.SHIP ? vesselEntry : component;
+            case PIRATE_SHIP -> switch (piratePane) {
+                case LOOT -> pirateLoot;
+                case CANNONS -> pirateCannon;
+                case GUARDS -> pirateEntry;
+                case SHIP -> -1;
+            };
             case RULES -> rulesEntry;
             case READINESS -> component;
         };
@@ -310,7 +360,7 @@ final class JourneyEditorScreen extends Screen {
     private List<String> vesselEntries() {
         if (draft.vessel == null) return List.of();
         var entries = new ArrayList<String>();
-        entries.add("Vessel");
+        entries.add("Ship");
         draft.vessel.chests.forEach(chest -> entries.add("Chest: " + chest.id()));
         for (int index = 0; index < draft.vessel.stores.size(); index++) entries.add("Legacy store " + (index + 1));
         draft.vessel.respawnPoints.forEach(point -> entries.add("Respawn: " + point.id()));
@@ -318,11 +368,14 @@ final class JourneyEditorScreen extends Screen {
     }
 
     private List<String> pirateEntries() {
-        if (draft.pirateShip == null) return List.of();
-        var entries = new ArrayList<String>();
-        entries.add("Pirate ship");
-        draft.pirateShip.guards.forEach(point -> entries.add("Guard: " + point.id()));
-        return List.copyOf(entries);
+        if (!pirateFixturesMatchSelectedRegion()) return List.of();
+        return switch (piratePane) {
+            case SHIP -> List.of();
+            case LOOT -> state.pirates().loot().stream().map(chest -> chest.label() + " @ " + chest.position()).toList();
+            case CANNONS -> state.pirates().cannons().stream().map(cannon -> cannon.label() + " @ " + cannon.position()).toList();
+            case GUARDS -> draft.pirateShip == null ? List.of()
+                    : draft.pirateShip.guards.stream().map(point -> "Guard: " + point.id()).toList();
+        };
     }
 
     private void islands(int x, int y, int width) {
@@ -610,14 +663,18 @@ final class JourneyEditorScreen extends Screen {
         fieldLabels.add(new FieldLabel(help, x, y + 61, width, true));
     }
 
-    private void vessel(int x, int y, int width) {
+    private void ship(int x, int y, int width) {
+        if (shipPane == ShipPane.COMPONENTS) {
+            readiness(x, y, width);
+            return;
+        }
         if (draft.vessel == null) return;
         Vessel value = draft.vessel;
         vesselEntry = clamp(vesselEntry, vesselEntries().size());
         int half = Math.max(80, (width - 4) / 2);
         if (vesselEntry == 0) {
-            button("Remove vessel", x, y, width, () -> { draft.vessel = null; vesselEntry = 0; clearAndInit(); }, editable());
-            input(x, y + 27, half, "Vessel name", value.name, v -> value.name = v);
+            button("Remove ship", x, y, width, () -> { draft.vessel = null; vesselEntry = 0; clearAndInit(); }, editable());
+            input(x, y + 27, half, "Ship name", value.name, v -> value.name = v);
             button("Initial dock: " + islandLabel(value.initial), x + half + 4, y + 27, width - half - 4, () -> { value.initial = nextIsland(value.initial, ""); clearAndInit(); }, editable());
             button("Hull Region: " + regionLabel(value.region), x, y + 54, width, () -> chooseRegion(value), editable());
             return;
@@ -640,35 +697,104 @@ final class JourneyEditorScreen extends Screen {
         }
     }
 
-    private void pirateShip(int x, int y, int width) {
+    private void pirateSetup(int x, int y, int width) {
+        switch (piratePane) {
+            case SHIP -> pirateShipDetails(x, y, width);
+            case LOOT -> pirateLoot(x, y, width);
+            case CANNONS -> pirateCannons(x, y, width);
+            case GUARDS -> pirateGuards(x, y, width);
+        }
+    }
+
+    private void pirateShipDetails(int x, int y, int width) {
         if (draft.pirateShip == null) {
             fieldLabels.add(new FieldLabel("Built-in pirate ship", x, y + 5, width));
-            fieldLabels.add(new FieldLabel("Use custom ship to select a Core Region with a saved Start state.", x, y + 23, width, true));
+            button("Choose Region", x, y + 24, width, this::createPirateShip, editable());
+            fieldLabels.add(new FieldLabel("Choose an existing Core Region to author a reusable pirate ship template.", x, y + 52, width, true));
             return;
         }
         PirateShipDraft value = draft.pirateShip;
-        pirateEntry = clamp(pirateEntry, pirateEntries().size());
-        if (pirateEntry == 0) {
-            button("Ship Region: " + attachmentLabel(value.region, "Choose Region"), x, y, width, () -> choosePirateRegion(value), editable());
-            button("Use built-in pirate ship", x, y + 24, width, () -> {
-                draft.pirateShip = null;
-                pirateEntry = 0;
-                clearAndInit();
-            }, editable());
-            String guards = value.guards.isEmpty() ? "Guards spawn on random clear tiles, one per traveler if space allows."
-                    : value.guards.size() + " fixed guard Points.";
-            fieldLabels.add(new FieldLabel(guards, x, y + 52, width, true));
-            fieldLabels.add(new FieldLabel("Capture the hull's Start state from Core Regions. Place Pirate Cannons on deck and bind containers through Core Chests.",
-                    x, y + 84, width, true));
+        button("Ship Region: " + attachmentLabel(value.region, "Choose Region"), x, y, width, () -> choosePirateRegion(value), editable());
+        button("Use built-in pirate ship", x, y + 24, width, () -> {
+            draft.pirateShip = null;
+            clearAndInit();
+        }, editable());
+        button("Open Region in Core", x, y + 48, width, this::openPirateRegion, value.region != null);
+        JourneyUi.Pirates pirates = state.pirates();
+        if (!pirateFixturesMatchSelectedRegion()) {
+            fieldLabels.add(new FieldLabel("Save this ship to preview fixtures.", x, y + 76, width));
             return;
         }
-        int index = pirateEntry - 1;
-        JourneyConfig.Attachment point = value.guards.get(index);
+        String template = pirates.status().isBlank() ? "Template status is not available yet." : pirates.status();
+        fieldLabels.add(new FieldLabel(template, x, y + 76, width, true));
+        fieldLabels.add(new FieldLabel("Detected fixtures: " + pirates.loot().size() + " containers, " + pirates.cannons().size() + " Pirate Cannons.", x, y + 108, width));
+        fieldLabels.add(new FieldLabel(pirates.published()
+                ? "The published template is used for the next pirate encounter."
+                : "Save this ship to capture its first reusable template.", x, y + 124, width, true));
+    }
+
+    private void pirateLoot(int x, int y, int width) {
+        if (!pirateFixturesMatchSelectedRegion()) {
+            fieldLabels.add(new FieldLabel("Save this ship to preview fixtures.", x, y + 5, width));
+            return;
+        }
+        List<JourneyUi.LootChest> loot = state.pirates().loot();
+        pirateLoot = clamp(pirateLoot, loot.size());
+        if (loot.isEmpty()) {
+            fieldLabels.add(new FieldLabel("No chests or barrels were found in the pirate ship template.", x, y + 5, width));
+            fieldLabels.add(new FieldLabel("Place containers in the Region, publish its Pirate ship template, then Refresh fixtures.", x, y + 23, width, true));
+            button("Refresh fixtures", x, y + 62, width, this::refreshPirateFixtures, editable());
+            return;
+        }
+        JourneyUi.LootChest chest = loot.get(pirateLoot);
+        fieldLabels.add(new FieldLabel(chest.label() + " at " + chest.position(), x, y + 5, width));
+        String tableLabel = state.pirates().tables().stream().filter(table -> table.id().equals(chest.table()))
+                .map(JourneyUi.LootChoice::label).findFirst().orElse(chest.table().isBlank() ? "Unbound" : chest.table());
+        fieldLabels.add(new FieldLabel("Loot table: " + tableLabel, x, y + 23, width));
+        fieldLabels.add(new FieldLabel(chest.status(), x, y + 39, width, true));
+        button("Choose loot table", x, y + 70, width, () -> chooseLootTable(chest), chest.editable());
+        button("Clear binding", x, y + 94, width, () -> clearLootTable(chest), chest.editable() && !chest.table().isBlank());
+        button("Refresh fixtures", x, y + 118, width, this::refreshPirateFixtures, editable());
+    }
+
+    private void pirateCannons(int x, int y, int width) {
+        if (!pirateFixturesMatchSelectedRegion()) {
+            fieldLabels.add(new FieldLabel("Save this ship to preview fixtures.", x, y + 5, width));
+            return;
+        }
+        List<JourneyUi.Cannon> cannons = state.pirates().cannons();
+        pirateCannon = clamp(pirateCannon, cannons.size());
+        if (cannons.isEmpty()) {
+            fieldLabels.add(new FieldLabel("No Pirate Cannon blocks were found in the published template.", x, y + 5, width));
+            button("Refresh fixtures", x, y + 30, width, this::refreshPirateFixtures, editable());
+            return;
+        }
+        JourneyUi.Cannon cannon = cannons.get(pirateCannon);
+        fieldLabels.add(new FieldLabel(cannons.size() + " Pirate Cannon" + (cannons.size() == 1 ? "" : "s") + " detected.", x, y + 5, width));
+        fieldLabels.add(new FieldLabel(cannon.label() + " at " + cannon.position(), x, y + 25, width));
+        fieldLabels.add(new FieldLabel("Facing: " + cannon.facing(), x, y + 42, width));
+        fieldLabels.add(new FieldLabel(cannon.status(), x, y + 59, width, true));
+        button("Refresh fixtures", x, y + 94, width, this::refreshPirateFixtures, editable());
+    }
+
+    private void pirateGuards(int x, int y, int width) {
+        if (draft.pirateShip == null) {
+            fieldLabels.add(new FieldLabel("Choose a pirate ship Region before adding guard Points.", x, y + 5, width));
+            return;
+        }
+        PirateShipDraft value = draft.pirateShip;
+        pirateEntry = clamp(pirateEntry, value.guards.size());
+        if (value.guards.isEmpty()) {
+            fieldLabels.add(new FieldLabel("Default: one vindicator per confirmed traveler, up to 24 and safe deck space.", x, y + 5, width, true));
+            fieldLabels.add(new FieldLabel("Add guard Points only to use exact authored positions instead.", x, y + 39, width, true));
+            return;
+        }
+        JourneyConfig.Attachment point = value.guards.get(pirateEntry);
         fieldLabels.add(new FieldLabel("Guard Point: " + point.id(), x, y + 5, width));
-        fieldLabels.add(new FieldLabel("One axe guard spawns here. Remove all Points to use random placement.", x, y + 21, width, true));
+        fieldLabels.add(new FieldLabel("One axe guard spawns here. Remove all Points to restore random placement.", x, y + 21, width, true));
         button("Remove guard Point", x, y + 54, width, () -> {
-            value.guards.remove(index);
-            pirateEntry = Math.max(0, pirateEntry - 1);
+            value.guards.remove(pirateEntry);
+            pirateEntry = clamp(pirateEntry, value.guards.size());
             clearAndInit();
         }, editable());
     }
@@ -739,6 +865,59 @@ final class JourneyEditorScreen extends Screen {
         });
     }
 
+    private void createPirateShip() {
+        pickSite(JourneyUi.SiteKind.REGION, site -> {
+            draft.pirateShip = new PirateShipDraft();
+            draft.pirateShip.region = new JourneyConfig.Attachment(site.id(), site.revision());
+        });
+    }
+
+    private boolean pirateFixturesMatchSelectedRegion() {
+        return draft.pirateShip != null && draft.pirateShip.region != null
+                && draft.pirateShip.region.id().equals(state.pirates().region());
+    }
+
+    private void openPirateRegion() {
+        if (draft.pirateShip == null || draft.pirateShip.region == null) return;
+        CoreMenuScreen core = parentMenu();
+        if (core == null) {
+            notice = "Return to Core Game setup to open this Region.";
+            return;
+        }
+        JourneyClient.send(JourneyUi.Action.CLOSE_EDITOR, state.token(), "");
+        core.openRegion(draft.pirateShip.region.id());
+    }
+
+    private void chooseLootTable(JourneyUi.LootChest chest) {
+        var choices = state.pirates().tables().stream()
+                .map(table -> new PickerChoice<>(table, table.label(), table.id())).toList();
+        if (choices.isEmpty()) {
+            notice = "Create a Core loot table before binding this container.";
+            clearAndInit();
+            return;
+        }
+        client.setScreen(new ChoicePicker<>("Choose loot table", "Filter by loot table ID", choices,
+                table -> changeLootBinding(JourneyUi.Action.BIND_LOOT, chest, table.id())));
+    }
+
+    private void clearLootTable(JourneyUi.LootChest chest) {
+        changeLootBinding(JourneyUi.Action.CLEAR_LOOT, chest, "");
+    }
+
+    private void changeLootBinding(JourneyUi.Action action, JourneyUi.LootChest chest, String table) {
+        if (pending || !editable() || !chest.editable()) return;
+        pending = true;
+        pendingTicks = 0;
+        JourneyClient.send(action, state.token(), chest.key() + "|" + chest.revision() + "|" + table);
+    }
+
+    private void refreshPirateFixtures() {
+        if (pending || !editable()) return;
+        pending = true;
+        pendingTicks = 0;
+        JourneyClient.send(JourneyUi.Action.REFRESH, state.token(), "");
+    }
+
     private void choosePirateGuard(PirateShipDraft value) {
         pickSite(JourneyUi.SiteKind.POINT, site -> {
             if (value.uses(site.id())) {
@@ -788,7 +967,7 @@ final class JourneyEditorScreen extends Screen {
         if (connected > 0) {
             notice = "Remove the " + connected + " connected route" + (connected == 1 ? "" : "s") + " before deleting this island.";
         } else if (draft.vessel != null && draft.vessel.initial.equals(value.id)) {
-            notice = "Choose another initial vessel dock before deleting this island.";
+            notice = "Choose another initial ship dock before deleting this island.";
         } else {
             draft.bookClues.values().removeIf(island -> island.equals(value.id));
             draft.destinations.remove(destination);
@@ -872,7 +1051,7 @@ final class JourneyEditorScreen extends Screen {
         var widget = addDrawableChild(ButtonWidget.builder(Text.literal(visible), ignored -> action.run())
                 .dimensions(x, y, Math.max(1, width), 18).build());
         if (!visible.equals(label)) widget.setTooltip(Tooltip.of(Text.literal(label)));
-        widget.active = active && editable() && !pending || label.equals("Close") || Page.of(label) != null;
+        widget.active = active && editable() && !pending || label.equals("Back to Game setup") || label.equals("Close") || Page.of(label) != null;
         return widget;
     }
 
@@ -956,12 +1135,20 @@ final class JourneyEditorScreen extends Screen {
     private static void line(DrawContext context, int x0, int y0, int x1, int y1, int color) { int dx=Math.abs(x1-x0),sx=x0<x1?1:-1,dy=-Math.abs(y1-y0),sy=y0<y1?1:-1,error=dx+dy; while(true){context.fill(x0,y0,x0+1,y0+1,color);if(x0==x1&&y0==y1)return;int twice=2*error;if(twice>=dy){error+=dy;x0+=sx;}if(twice<=dx){error+=dx;y0+=sy;}} }
     @Override public boolean shouldPause() { return false; }
     @Override public void tick() { if (pending && ++pendingTicks > 200) { pending=false; notice="The server did not answer. Reopen the editor before retrying."; clearAndInit(); } }
-    @Override public void close() { client.setScreen(parent); }
+    @Override public CoreMenuScreen parentMenu() {
+        return parent instanceof CoreMenuScreen menu ? menu : null;
+    }
+
+    @Override public void close() {
+        CoreMenuScreen core = parentMenu();
+        if (core != null) core.returnFromCompanion();
+        else client.setScreen(parent);
+    }
 
     private record PickerChoice<T>(T value, String label, String detail) {}
 
     /** A filterable picker for Core's site and book clue catalogues. */
-    private final class ChoicePicker<T> extends Screen {
+    private final class ChoicePicker<T> extends Screen implements CompanionSetupScreen {
         private final Consumer<T> apply;
         private final List<PickerChoice<T>> choices;
         private final String prompt;
@@ -1019,6 +1206,7 @@ final class JourneyEditorScreen extends Screen {
         }
 
         @Override public void close() { client.setScreen(JourneyEditorScreen.this); }
+        @Override public CoreMenuScreen parentMenu() { return JourneyEditorScreen.this.parentMenu(); }
         @Override public boolean shouldPause() { return false; }
     }
 
@@ -1037,7 +1225,17 @@ final class JourneyEditorScreen extends Screen {
         final String label;
         RoutePane(String label) { this.label = label; }
     }
-    private enum Page { ISLANDS("Islands"), ROUTES("Routes"), CLUES("Clues"), VESSEL("Vessel"), PIRATE_SHIP("Pirate ship"), RULES("Rules"), READINESS("Vessel components"); final String label; Page(String label) { this.label = label; } static Page of(String label) { for (Page page : values()) if (page.label.equals(label)) return page; return null; } }
+    private enum ShipPane {
+        SHIP("Ship"), COMPONENTS("Components");
+        final String label;
+        ShipPane(String label) { this.label = label; }
+    }
+    private enum PiratePane {
+        SHIP("Ship"), LOOT("Loot"), CANNONS("Cannons"), GUARDS("Guards");
+        final String label;
+        PiratePane(String label) { this.label = label; }
+    }
+    private enum Page { ISLANDS("Islands"), ROUTES("Routes"), CLUES("Clues"), VESSEL("Ship"), PIRATE_SHIP("Pirate ship"), RULES("Rules"), READINESS("Components"); final String label; Page(String label) { this.label = label; } static Page of(String label) { for (Page page : values()) if (page.label.equals(label)) return page; return null; } }
     private static final class Draft {
         final List<Island> destinations = new ArrayList<>();
         final List<Route> routes = new ArrayList<>();
