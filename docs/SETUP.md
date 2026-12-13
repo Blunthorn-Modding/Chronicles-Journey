@@ -11,7 +11,13 @@ Create each landing Point in Chronicle's Locations editor. Use **Regions** to ma
 1. In **Islands**, add or select an island in the left list. Give it a name and choose its Core landing Point. Click the chart or enter its X and Y coordinates to place its marker.
 2. In **Routes**, add or select a route by its destination in the left list. Set its origin, destination and distance under **Route**. Add a separate route for the return. In **Costs**, use **Add cost** to choose Fuel, Food or Other item, then select existing costs on the left and edit them on the right. A route with no costs is free. For an island discovery, use **Clues**.
 3. Open **Game setup → Ship**, register the ship and choose its initial dock and hull Region. In Core's Locations editor, mark each supply chest or barrel with a **Block** site, then choose it with **Add supply chest**. **Add respawn Point** is directly below it. For an engine, mark the whole assembly with a Core Region and select it for a component in the **Components** tab. Saving captures the blocks in that Region.
-4. In **Game setup → Journey rules**, choose whether crew may stay ashore, who can confirm departure, and whether ship respawns are enabled. Save each editor to apply its settings.
+4. In **Game setup → Journey rules**, configure boarding, departure confirmation, ship respawns and resource growth. Save each editor to apply its settings.
+
+### Finite crops and trees
+
+Select **Game setup → Journey rules → Resource growth**, choose **Crops and trees stay depleted**, and save. This applies throughout every destination world and `journey:transit`, including crops aboard the ship. Ripe crops, berries, mushrooms and trees can still be harvested. Affected plants stop growing through random ticks, bone meal and bee pollination. The rule leaves fishing and animal breeding available. Existing worlds start with normal growth, and switching back resumes growth from the current blocks.
+
+The block tag `chronicle_journey:finite_growth` lists the plants covered by the rule. A datapack can extend the tag for other crops that use the same growth mechanisms.
 
 The left lists support scrolling. Use Core Locations and Regions to mark any new ship fixtures where the ship is currently docked.
 
@@ -56,7 +62,7 @@ The solo review pack contains one prepared dedicated save under `Journey Review 
 
 ## Configuration file reference
 
-The editors save `world/chronicle/journey.json` in schema 12 or 13 with a custom pirate ship. Earlier schemas still load, including earlier Event-based routes and notes. Earlier routes keep danger off until configured. Older readiness components require 100% of their recorded block types. Earlier charts get default marker positions and a route distance of 1 wherever those fields were absent. Schema 5 per-traveler bread and schema 5–6 distance × crew bread become pooled food at the same bread-equivalent quantity. To edit the file directly, stop the server. Replace the illustrative dimension keys, site IDs and revisions with those of your map.
+The editors save `world/chronicle/journey.json` in schema 12, schema 13 with a custom pirate ship, or schema 14 with finite growth enabled. Earlier schemas still load, including earlier Event-based routes and notes. Earlier routes keep danger off until configured. Older readiness components require 100% of their recorded block types. Earlier charts get default marker positions and a route distance of 1 wherever those fields were absent. Schema 5 per-traveler bread and schema 5–6 distance × crew bread become pooled food at the same bread-equivalent quantity. To edit the file directly, stop the server. Replace the illustrative dimension keys, site IDs and revisions with those of your map.
 
 ```json
 {

@@ -2,6 +2,6 @@
   "required": true,
   "package": "io.github.chronicle.journey.mixin",
   "compatibilityLevel": "JAVA_21",
-  "mixins": ["TransferAdmissionMixin", "PassengerMovementMixin", "ShipRespawnMixin", "BookClueMixin", "SmelterTransferMixin", "TransferInventoryMixin", "TransitWeatherMixin"],
+  "mixins": ["TransferAdmissionMixin", "PassengerMovementMixin", "ShipRespawnMixin", "BookClueMixin", "SmelterTransferMixin", "TransferInventoryMixin", "TransitWeatherMixin", "ResourceGrowthMixin", "BoneMealGrowthMixin", "BeeGrowthMixin"],
   "injectors": { "defaultRequire": 1 }
 }

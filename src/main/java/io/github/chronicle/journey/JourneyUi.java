@@ -24,7 +24,7 @@ final class JourneyUi {
     enum Action { SELECT, REFRESH, REVIEW, CONFIRM, BACK, SAVE, CONTINUE, BIND_LOOT, CLEAR_LOOT, CLOSE_EDITOR }
 
     record Request(Action action, UUID token, String value) implements CustomPayload {
-        static final Id<Request> ID = new Id<>(Identifier.of("chronicle_journey", "ui_request_v9"));
+        static final Id<Request> ID = new Id<>(Identifier.of("chronicle_journey", "ui_request_v10"));
         static final PacketCodec<RegistryByteBuf, Request> CODEC = PacketCodec.ofStatic((buf, value) -> {
             buf.writeEnumConstant(value.action);
             buf.writeUuid(value.token);
@@ -38,7 +38,7 @@ final class JourneyUi {
     }
 
     record View(boolean editor, boolean open, String data) implements CustomPayload {
-        static final Id<View> ID = new Id<>(Identifier.of("chronicle_journey", "ui_view_v9"));
+        static final Id<View> ID = new Id<>(Identifier.of("chronicle_journey", "ui_view_v10"));
         static final PacketCodec<RegistryByteBuf, View> CODEC = PacketCodec.ofStatic((buf, value) -> {
             buf.writeBoolean(value.editor);
             buf.writeBoolean(value.open);
@@ -73,7 +73,7 @@ final class JourneyUi {
         EXPEDITION("expedition", "Journey expedition", "Edit islands, routes and discovery clues."),
         VESSEL("vessel", "Ship", "Register the crew's ship, supplies, respawn Points and components."),
         PIRATES("pirate_ship", "Pirate ship", "Choose the raider's Region and manage its loot, cannons and guards."),
-        RULES("rules", "Journey rules", "Configure boarding, departure and respawns.");
+        RULES("rules", "Journey rules", "Configure boarding, departure, respawns and resource growth.");
 
         final String id;
         final String label;

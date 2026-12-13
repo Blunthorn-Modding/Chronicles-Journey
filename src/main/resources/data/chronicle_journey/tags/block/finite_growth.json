@@ -1,0 +1,32 @@
+{
+  "values": [
+    "#minecraft:saplings",
+    "minecraft:mangrove_propagule",
+    "minecraft:azalea",
+    "minecraft:flowering_azalea",
+    "minecraft:wheat",
+    "minecraft:carrots",
+    "minecraft:potatoes",
+    "minecraft:beetroots",
+    "minecraft:melon_stem",
+    "minecraft:pumpkin_stem",
+    "minecraft:cocoa",
+    "minecraft:sweet_berry_bush",
+    "minecraft:cave_vines",
+    "minecraft:cave_vines_plant",
+    "minecraft:brown_mushroom",
+    "minecraft:red_mushroom",
+    "minecraft:crimson_fungus",
+    "minecraft:warped_fungus",
+    "minecraft:bamboo_sapling",
+    "minecraft:bamboo",
+    "minecraft:sugar_cane",
+    "minecraft:cactus",
+    "minecraft:kelp",
+    "minecraft:kelp_plant",
+    "minecraft:chorus_flower",
+    "minecraft:nether_wart",
+    "minecraft:pitcher_crop",
+    "minecraft:torchflower_crop"
+  ]
+}

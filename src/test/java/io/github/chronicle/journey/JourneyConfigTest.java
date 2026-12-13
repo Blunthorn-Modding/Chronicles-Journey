@@ -1,6 +1,7 @@
 package io.github.chronicle.journey;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -288,7 +289,27 @@ final class JourneyConfigTest {
         assertEquals("guard_one", config.pirateShip().guards().getFirst().id());
         assertEquals("cannon_one", config.pirateShip().cannons().getFirst().id());
         assertEquals(config, JourneyConfig.decode(config.encode()));
+        var finite = decode(authoredConfig.replace("\"schema\":13", "\"schema\":14,\"finiteResources\":true"));
+        assertEquals(config.pirateShip(), JourneyConfig.decode(finite.encode()).pirateShip());
         assertThrows(IllegalArgumentException.class, () -> decode(authoredConfig.replace("\"capture\":\"" + "a".repeat(64) + "\"", "\"capture\":\"bad\"")));
+    }
+
+    @Test
+    void finiteResourcesKeepExistingCampaignsOptedOutAndCoverExpeditionWorlds() {
+        var older = decode(withComponents(COMPONENT));
+        assertFalse(older.stopsGrowthIn("minecraft:overworld"));
+        assertFalse(older.stopsGrowthIn("journey:transit"));
+
+        String base = new String(older.encode(), StandardCharsets.UTF_8);
+        String enabled = base.replace("\"schema\":12", "\"schema\":14,\"pirateShip\":null,\"finiteResources\":true");
+        var config = decode(enabled);
+        assertEquals(config, JourneyConfig.decode(config.encode()));
+        assertTrue(config.stopsGrowthIn("minecraft:overworld"));
+        assertTrue(config.stopsGrowthIn("journey:isles"));
+        assertTrue(config.stopsGrowthIn("journey:transit"));
+        assertFalse(config.stopsGrowthIn("minecraft:the_nether"));
+        assertEquals(older, decode(enabled.replace("\"finiteResources\":true", "\"finiteResources\":false")));
+        assertThrows(IllegalArgumentException.class, () -> decode(enabled.replace("\"finiteResources\":true", "\"finiteResources\":\"true\"")));
     }
 
     @Test

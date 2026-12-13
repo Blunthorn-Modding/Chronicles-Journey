@@ -228,7 +228,7 @@ final class JourneyEditorScreen extends Screen implements CompanionSetupScreen {
             case VESSEL -> shipPane == ShipPane.SHIP ? vesselEntries()
                     : draft.components.stream().map(value -> value.label).toList();
             case PIRATE_SHIP -> pirateEntries();
-            case RULES -> List.of("Boarding", "Departure", "Respawns");
+            case RULES -> List.of("Boarding", "Departure", "Respawns", "Resource growth");
             case READINESS -> draft.components.stream().map(value -> value.label).toList();
         };
     }
@@ -800,11 +800,16 @@ final class JourneyEditorScreen extends Screen implements CompanionSetupScreen {
     }
 
     private void rules(int x, int y, int width) {
-        rulesEntry = Math.clamp(rulesEntry, 0, 2);
+        rulesEntry = Math.clamp(rulesEntry, 0, 3);
         switch (rulesEntry) {
             case 0 -> button(draft.allowAshore ? "Leaving crew ashore allowed" : "All crew must board", x, y, width, () -> { draft.allowAshore = !draft.allowAshore; clearAndInit(); }, editable());
             case 1 -> button(draft.crewCanDepart ? "Traveling crew may confirm" : "Operator confirmation required", x, y, width, () -> { draft.crewCanDepart = !draft.crewCanDepart; clearAndInit(); }, editable());
             case 2 -> button(draft.shipRespawns ? "Ship respawns enabled" : "Ship respawns disabled", x, y, width, () -> { draft.shipRespawns = !draft.shipRespawns; clearAndInit(); }, editable());
+            case 3 -> {
+                button(draft.finiteResources ? "Crops and trees stay depleted" : "Crops and trees regrow normally",
+                        x, y, width, () -> { draft.finiteResources = !draft.finiteResources; clearAndInit(); }, editable());
+                fieldLabels.add(new FieldLabel("Applies in all destination worlds and during transit.", x, y + 26, width, true));
+            }
             default -> { }
         }
     }
@@ -1246,6 +1251,7 @@ final class JourneyEditorScreen extends Screen implements CompanionSetupScreen {
         boolean allowAshore;
         boolean crewCanDepart;
         boolean shipRespawns;
+        boolean finiteResources;
         String problem = "";
 
         static Draft read(String json) {
@@ -1307,6 +1313,7 @@ final class JourneyEditorScreen extends Screen implements CompanionSetupScreen {
             draft.allowAshore = config.allowAshore();
             draft.crewCanDepart = config.crewCanDepart();
             draft.shipRespawns = config.shipRespawns();
+            draft.finiteResources = config.finiteResources();
             draft.bookClues.putAll(config.bookClues());
             return draft;
         }
@@ -1338,7 +1345,7 @@ final class JourneyEditorScreen extends Screen implements CompanionSetupScreen {
             PirateShip.Design pirateDesign = pirateShip == null ? null
                     : new PirateShip.Design(pirateShip.region, pirateShip.guards, pirateShip.cannons, pirateShip.capture);
             return new String(new JourneyConfig(islands, paths, required, registration, allowAshore, crewCanDepart, shipRespawns,
-                    bookClues, pirateDesign).encode(), StandardCharsets.UTF_8);
+                    bookClues, pirateDesign, finiteResources).encode(), StandardCharsets.UTF_8);
         }
 
         private static BlockPosition position(Position position) {

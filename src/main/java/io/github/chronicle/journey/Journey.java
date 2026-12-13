@@ -29,6 +29,8 @@ import java.util.stream.Collectors;
 import net.fabricmc.api.ModInitializer;
 import net.fabricmc.fabric.api.command.v2.CommandRegistrationCallback;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
+import net.minecraft.block.AbstractBlock;
+import net.minecraft.block.Block;
 import net.minecraft.command.CommandSource;
 import net.minecraft.command.argument.BlockPosArgumentType;
 import net.minecraft.command.argument.UuidArgumentType;
@@ -36,6 +38,7 @@ import net.minecraft.item.ItemStack;
 import net.minecraft.registry.Registries;
 import net.minecraft.registry.RegistryKey;
 import net.minecraft.registry.RegistryKeys;
+import net.minecraft.registry.tag.TagKey;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.command.ServerCommandSource;
 import net.minecraft.server.network.ServerPlayerEntity;
@@ -44,6 +47,7 @@ import net.minecraft.text.Text;
 import net.minecraft.util.Identifier;
 import net.minecraft.util.WorldSavePath;
 import net.minecraft.util.math.BlockPos;
+import net.minecraft.world.World;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -52,6 +56,7 @@ import static net.minecraft.server.command.CommandManager.literal;
 
 public final class Journey implements ModInitializer {
     private static final String SCENARIO = "chronicle_journey:scenario";
+    private static final TagKey<Block> FINITE_GROWTH = TagKey.of(RegistryKeys.BLOCK, Identifier.of("chronicle_journey", "finite_growth"));
     private static final Logger LOGGER = LoggerFactory.getLogger("chronicle_journey");
     private static final Map<MinecraftServer, Setup> SETUPS = new IdentityHashMap<>();
     private static final Map<MinecraftServer, TransferJournal> JOURNALS = new IdentityHashMap<>();
@@ -668,6 +673,12 @@ public final class Journey implements ModInitializer {
     static PirateShip.Design pirateDesign(MinecraftServer server) {
         var setup = SETUPS.get(server);
         return setup == null || setup.config() == null ? null : setup.config().pirateShip();
+    }
+
+    public static boolean preventsResourceGrowth(World world, AbstractBlock.AbstractBlockState state) {
+        if (!(world instanceof ServerWorld serverWorld) || !state.isIn(FINITE_GROWTH)) return false;
+        var config = activeConfig(serverWorld.getServer());
+        return config != null && config.stopsGrowthIn(world.getRegistryKey().getValue().toString());
     }
 
     private record Admission(Set<UUID> travelers, Set<UUID> reconnecting, AreaBounds source, AreaBounds landing) {}
