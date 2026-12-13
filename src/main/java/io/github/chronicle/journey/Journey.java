@@ -630,6 +630,14 @@ public final class Journey implements ModInitializer {
         var config = setup.config();
         var facts = new ArrayList<Fact>();
         facts.add(new Fact("Route network", config.destinations().size() + " destinations, " + config.routes().size() + " directed routes"));
+        if (config.finale() != null) {
+            facts.add(new Fact("Finale", config.destinations().get(config.finale()).label()));
+            var path = RouteDiscovery.clueFreePath(config);
+            String itinerary = path.isEmpty()
+                    ? (config.vessel() == null ? "Register the ship to check the route." : "Connect the initial dock to the finale without clues.")
+                    : path.stream().map(id -> config.destinations().get(id).label()).collect(Collectors.joining(" → "));
+            facts.add(new Fact("Clue-free route", itinerary));
+        }
         facts.add(new Fact("Navigation table", "Use a cartography table aboard the registered vessel."));
         if (!config.requiredComponents().isEmpty()) {
             facts.add(new Fact("Required vessel components", Integer.toString(config.requiredComponents().size())));

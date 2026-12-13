@@ -108,6 +108,33 @@ final class RouteDiscoveryTest {
                 .anyMatch(node -> node.id().equals("ruins")));
     }
 
+    @Test
+    void finaleCheckUsesOnlyDirectedRoutesAndIslandsVisibleWithZeroClues() {
+        var shortcut = new JourneyConfig.Route("shortcut", "dock", "finale", Map.of(), new JourneyConfig.Discovery(EVENT, BOOK));
+        var toSupply = new JourneyConfig.Route("to_supply", "dock", "supply", Map.of(), null);
+        var fromSupply = new JourneyConfig.Route("from_supply", "supply", "finale", Map.of(), null);
+        var wrongDirection = new JourneyConfig.Route("back", "finale", "dock", Map.of(), null);
+        var baselineStart = new JourneyConfig.Route("baseline_start", "dock", "harbor", Map.of(), null);
+        var baselineFinish = new JourneyConfig.Route("baseline_finish", "harbor", "finale", Map.of(), null);
+        var optional = List.of(shortcut, toSupply, fromSupply, wrongDirection);
+        assertEquals(List.of(), RouteDiscovery.clueFreePath(finaleChart(optional, "dock")));
+        var valid = List.of(shortcut, toSupply, fromSupply, wrongDirection, baselineStart, baselineFinish);
+        var chart = finaleChart(valid, "dock");
+        assertEquals(List.of("dock", "harbor", "finale"), RouteDiscovery.clueFreePath(chart));
+        assertEquals(List.of("harbor", "finale"), RouteDiscovery.clueFreePath(finaleChart(valid, "harbor")));
+        assertEquals(List.of(), RouteDiscovery.clueFreePath(finaleChart(valid, "supply")));
+        assertEquals(List.of(wrongDirection, baselineStart, baselineFinish), RouteDiscovery.knownRoutes(chart, Map.of(), Set.of()));
+    }
+
+    private static JourneyConfig finaleChart(List<JourneyConfig.Route> routes, String start) {
+        var islands = new java.util.LinkedHashMap<String, JourneyConfig.Destination>();
+        for (String id : List.of("dock", "harbor", "finale", "supply")) {
+            islands.put(id, new JourneyConfig.Destination(id, id, "minecraft:overworld", id, 1));
+        }
+        var ship = new JourneyConfig.Vessel("Wayfarer", start, "hull", 1, List.of());
+        return new JourneyConfig(islands, routes, List.of(), ship, true, false, false, Map.of(BOOK, "supply"), null, false, "finale");
+    }
+
     private static EventExecution execution(String type, String book, EventOccurrencePolicy policy,
                                             PlayState.DeliverySource source, UUID actor) {
         var audience = policy == EventOccurrencePolicy.ONCE_PER_ACTOR

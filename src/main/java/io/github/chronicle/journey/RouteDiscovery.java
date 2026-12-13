@@ -4,6 +4,9 @@ import io.github.chronicle.core.play.EventConfiguration;
 import io.github.chronicle.core.play.EventExecution;
 import io.github.chronicle.core.play.EventOccurrencePolicy;
 import io.github.chronicle.core.play.PlayState;
+import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
@@ -23,6 +26,40 @@ final class RouteDiscovery {
 
     static boolean known(JourneyConfig.Route route, Map<String, EventExecution> executions) {
         return route.discovery() == null || discovered(route.discovery(), executions);
+    }
+
+    /** Finds the fewest crossings using exactly the routes available with a fresh discovery history. */
+    static List<String> clueFreePath(JourneyConfig config) {
+        if (config.vessel() == null || config.finale() == null) return List.of();
+        String start = config.vessel().initialDestination();
+        if (!config.destinations().containsKey(start) || !config.destinations().containsKey(config.finale())
+                || config.bookClues().containsValue(start)) return List.of();
+        var outgoing = new HashMap<String, List<String>>();
+        for (var route : knownRoutes(config, Map.of(), Set.of())) {
+            if (config.destinations().containsKey(route.to())) {
+                outgoing.computeIfAbsent(route.from(), ignored -> new ArrayList<>()).add(route.to());
+            }
+        }
+        var previous = new HashMap<String, String>();
+        var frontier = new ArrayDeque<String>();
+        previous.put(start, start);
+        frontier.add(start);
+        while (!frontier.isEmpty()) {
+            String island = frontier.removeFirst();
+            if (island.equals(config.finale())) {
+                var path = new ArrayList<String>();
+                while (!island.equals(start)) {
+                    path.add(island);
+                    island = previous.get(island);
+                }
+                path.add(start);
+                return List.copyOf(path.reversed());
+            }
+            for (String next : outgoing.getOrDefault(island, List.of())) {
+                if (previous.putIfAbsent(next, island) == null) frontier.addLast(next);
+            }
+        }
+        return List.of();
     }
 
     static List<JourneyUi.Node> chartNodes(JourneyConfig config, String dock, Set<String> visited, List<JourneyConfig.Route> knownRoutes,

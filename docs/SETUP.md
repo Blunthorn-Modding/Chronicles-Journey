@@ -62,7 +62,7 @@ The solo review pack contains one prepared dedicated save under `Journey Review 
 
 ## Configuration file reference
 
-The editors save `world/chronicle/journey.json` in schema 12, schema 13 with a custom pirate ship, or schema 14 with finite growth enabled. Earlier schemas still load, including earlier Event-based routes and notes. Earlier routes keep danger off until configured. Older readiness components require 100% of their recorded block types. Earlier charts get default marker positions and a route distance of 1 wherever those fields were absent. Schema 5 per-traveler bread and schema 5–6 distance × crew bread become pooled food at the same bread-equivalent quantity. To edit the file directly, stop the server. Replace the illustrative dimension keys, site IDs and revisions with those of your map.
+The editors save `world/chronicle/journey.json` in schema 12, schema 13 with a custom pirate ship, schema 14 with finite growth enabled, or schema 15 with a finale. Earlier schemas still load, including earlier Event-based routes and notes. Earlier routes keep danger off until configured. Older readiness components require 100% of their recorded block types. Earlier charts get default marker positions and a route distance of 1 wherever those fields were absent. Schema 5 per-traveler bread and schema 5–6 distance × crew bread become pooled food at the same bread-equivalent quantity. To edit the file directly, stop the server. Replace the illustrative dimension keys, site IDs and revisions with those of your map.
 
 ```json
 {
@@ -121,7 +121,9 @@ For a registered ship use `/chronicle journey boarding`, `/chronicle journey pas
 
 The initial dock is visible from the start. Every other island assigned to a clue stays hidden until the crew opens one of its assigned books. The same book can reveal one island at a time. Discovery is saved for the book and island together in `world/chronicle/journey-clues.json`, so changing the assigned island requires opening the book again for that island.
 
-Place clues as one-time finds in the intended locations. Leave Core's **Keep placed until found** and recurring loot distribution off for Journey clues. To check the baseline campaign, start with an empty discovery history and follow at least one route from the starting dock to the finale without any clues. Use clues to reveal optional passages, supply islands and other advantages.
+Place clues as one-time finds in the intended locations. Leave Core's **Keep placed until found** and recurring loot distribution off for Journey clues. Use clues to reveal optional passages, supply islands and other advantages.
+
+Under **Game setup → Journey expedition → Finale**, select the ending island, choose **Set as finale**, and save. With a registered ship, the editor lists a route from the initial dock using the fewest crossings available before the crew finds clues. An island hidden by a clue or an Event-gated route cannot serve as part of this path. The preview checks the chart connections. Supplies, damage and encounters still affect the actual voyage. Reaching the finale updates the ship's dock and visit history like any other crossing. Use Core's normal session controls and Events for the ending.
 
 ## Route discovery
 

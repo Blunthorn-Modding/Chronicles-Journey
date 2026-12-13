@@ -313,6 +313,20 @@ final class JourneyConfigTest {
     }
 
     @Test
+    void finaleRoundTripsWithReadinessAndResourceGrowthAndRequiresAnExistingIsland() {
+        var older = decode(withComponents(COMPONENT));
+        assertNull(older.finale());
+        String base = new String(older.encode(), StandardCharsets.UTF_8);
+        String withFinale = base.replace("\"schema\":12", "\"schema\":15,\"pirateShip\":null,\"finiteResources\":true,\"finale\":\"isles\"");
+        var config = decode(withFinale);
+        assertEquals("isles", config.finale());
+        assertEquals(older.requiredComponents(), config.requiredComponents());
+        assertTrue(config.finiteResources());
+        assertEquals(config, JourneyConfig.decode(config.encode()));
+        assertThrows(IllegalArgumentException.class, () -> decode(withFinale.replace("\"finale\":\"isles\"", "\"finale\":\"missing\"")));
+    }
+
+    @Test
     void readinessSettingsRoundTripAndOlderComponentsRequireExactFullIntegrity() {
         var config = decode(withComponents("{\"label\":\"Deck\",\"blocks\":[{\"x\":0,\"y\":0,\"z\":0,\"block\":\"minecraft:oak_planks\"}]}"));
         var old = config.requiredComponents().getFirst();

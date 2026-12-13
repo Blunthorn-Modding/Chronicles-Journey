@@ -36,6 +36,7 @@ final class JourneyEditorScreen extends Screen implements CompanionSetupScreen {
     private Page page = Page.ISLANDS;
     private int destination, route, cost, component, vesselEntry, pirateEntry, pirateLoot, pirateCannon, rulesEntry, sidebarOffset;
     private int costOffset, discoveryOffset;
+    private int finaleOffset;
     private int noteIndex, noteOffset;
     private int clueBook;
     private List<JourneyUi.LoreBook> clueBooks = List.of();
@@ -91,7 +92,7 @@ final class JourneyEditorScreen extends Screen implements CompanionSetupScreen {
     }
 
     private void addChartTabs(int panel, int left, int top) {
-        var pages = new Page[]{Page.ISLANDS, Page.ROUTES, Page.CLUES};
+        var pages = new Page[]{Page.ISLANDS, Page.ROUTES, Page.CLUES, Page.FINALE};
         int tabSpace = panel - (pages.length - 1) * 2;
         int minimumTabs = 0;
         for (Page value : pages) minimumTabs += textRenderer.getWidth(value.label) + 8;
@@ -143,6 +144,7 @@ final class JourneyEditorScreen extends Screen implements CompanionSetupScreen {
             case ISLANDS -> islands(detailsLeft, bodyTop, detailsWidth);
             case CLUES -> clues(detailsLeft, bodyTop, detailsWidth);
             case ROUTES -> routes(detailsLeft, bodyTop, detailsWidth);
+            case FINALE -> finale(detailsLeft, bodyTop, detailsWidth);
             case VESSEL -> ship(detailsLeft, bodyTop, detailsWidth);
             case PIRATE_SHIP -> pirateSetup(detailsLeft, bodyTop, detailsWidth);
             case RULES -> rules(detailsLeft, bodyTop, detailsWidth);
@@ -156,7 +158,7 @@ final class JourneyEditorScreen extends Screen implements CompanionSetupScreen {
     private void addSidebar(int x, int y, int width, int height) {
         List<String> entries = sidebarEntries();
         int rowsTop = y;
-        if (page != Page.RULES && page != Page.PIRATE_SHIP) {
+        if (page != Page.RULES && page != Page.PIRATE_SHIP && page != Page.FINALE) {
             String addLabel = page == Page.VESSEL && shipPane == ShipPane.COMPONENTS ? "Add component" : sidebarAddLabel();
             button(addLabel, x, y, width, this::addSidebarEntry, editable() && canAddSidebarEntry());
             rowsTop += 22;
@@ -218,7 +220,7 @@ final class JourneyEditorScreen extends Screen implements CompanionSetupScreen {
 
     private List<String> sidebarEntries() {
         return switch (page) {
-            case ISLANDS -> draft.destinations.stream().map(island -> island.label.isBlank() ? island.id : island.label).toList();
+            case ISLANDS, FINALE -> draft.destinations.stream().map(island -> island.label.isBlank() ? island.id : island.label).toList();
             case CLUES -> clueBooks.stream().map(book -> (draft.bookClues.containsKey(book.id()) ? "✓ " : "") + book.title()).toList();
             case ROUTES -> draft.routes.stream().map(path -> {
                 String destinationLabel = islandLabel(path.to);
@@ -241,7 +243,7 @@ final class JourneyEditorScreen extends Screen implements CompanionSetupScreen {
             case READINESS -> "Add component";
             case VESSEL -> draft.vessel == null ? "Register ship" : "Add supply chest";
             case PIRATE_SHIP -> "";
-            case RULES -> throw new IllegalStateException("Rules has no add action.");
+            case RULES, FINALE -> throw new IllegalStateException("This page has no add action.");
         };
     }
 
@@ -292,8 +294,7 @@ final class JourneyEditorScreen extends Screen implements CompanionSetupScreen {
                 }
                 draft.vessel = new Vessel("Wayfarer", firstIsland(), "", 0);
             }
-            case PIRATE_SHIP -> { }
-            case RULES -> { }
+            case PIRATE_SHIP, RULES, FINALE -> { }
         }
         clearAndInit();
     }
@@ -307,6 +308,7 @@ final class JourneyEditorScreen extends Screen implements CompanionSetupScreen {
                 if (selectedIsland().notes.isEmpty()) islandNotes = false;
             }
             case CLUES -> clueBook = selected;
+            case FINALE -> destination = selected;
             case ROUTES -> selectRoute(selected);
             case VESSEL -> {
                 if (shipPane == ShipPane.SHIP) vesselEntry = selected;
@@ -342,7 +344,7 @@ final class JourneyEditorScreen extends Screen implements CompanionSetupScreen {
 
     private int sidebarSelected() {
         return switch (page) {
-            case ISLANDS -> destination;
+            case ISLANDS, FINALE -> destination;
             case CLUES -> clueBook;
             case ROUTES -> route;
             case VESSEL -> shipPane == ShipPane.SHIP ? vesselEntry : component;
@@ -474,6 +476,51 @@ final class JourneyEditorScreen extends Screen implements CompanionSetupScreen {
 
     private static String bookLabel(JourneyUi.LoreBook book) {
         return book.author().isBlank() ? book.title() : book.title() + " by " + book.author();
+    }
+
+    private void finale(int x, int y, int width) {
+        destination = clamp(destination, draft.destinations.size());
+        Island island = selectedIsland();
+        if (island == null) {
+            fieldLabels.add(new FieldLabel("Add an island before choosing the finale.", x, y + 5, width, true));
+            return;
+        }
+        fieldLabels.add(new FieldLabel(draft.finale == null ? "Choose a finale island." : "Finale: " + islandLabel(draft.finale), x, y + 5, width));
+        int half = (width - 4) / 2;
+        button("Set as finale", x, y + 23, half, () -> {
+            draft.finale = island.id;
+            finaleOffset = 0;
+            clearAndInit();
+        }, !island.id.equals(draft.finale));
+        button("Clear finale", x + half + 4, y + 23, width - half - 4, () -> {
+            draft.finale = null;
+            finaleOffset = 0;
+            clearAndInit();
+        }, draft.finale != null);
+        if (draft.finale == null) return;
+        if (draft.bookClues.containsValue(draft.finale)) {
+            fieldLabels.add(new FieldLabel("Assign the finale’s book clue to an optional island.", x, y + 50, width, true));
+            return;
+        }
+        if (draft.vessel == null) {
+            fieldLabels.add(new FieldLabel("Register the ship to check the route from its initial dock.", x, y + 50, width, true));
+            return;
+        }
+        List<String> path;
+        try {
+            path = RouteDiscovery.clueFreePath(draft.config());
+        } catch (IllegalArgumentException | IllegalStateException invalid) {
+            fieldLabels.add(new FieldLabel(invalid.getMessage(), x, y + 50, width, true));
+            return;
+        }
+        if (path.isEmpty()) {
+            fieldLabels.add(new FieldLabel("Connect the initial dock to the finale with routes and islands available without clues.", x, y + 50, width, true));
+            return;
+        }
+        fieldLabels.add(new FieldLabel("Clue-free route from the initial dock", x, y + 50, width));
+        int listY = y + 64;
+        addList(x, listY, width, footerY() - listY - 5, path.stream().map(this::islandLabel).toList(), finaleOffset, -1,
+                false, ignored -> {}, offset -> finaleOffset = offset, index -> islandLabel(path.get(index)));
     }
 
     private String mapHint = "";
@@ -973,6 +1020,8 @@ final class JourneyEditorScreen extends Screen implements CompanionSetupScreen {
             notice = "Remove the " + connected + " connected route" + (connected == 1 ? "" : "s") + " before deleting this island.";
         } else if (draft.vessel != null && draft.vessel.initial.equals(value.id)) {
             notice = "Choose another initial ship dock before deleting this island.";
+        } else if (value.id.equals(draft.finale)) {
+            notice = "Choose another finale or clear it before deleting this island.";
         } else {
             draft.bookClues.values().removeIf(island -> island.equals(value.id));
             draft.destinations.remove(destination);
@@ -997,6 +1046,7 @@ final class JourneyEditorScreen extends Screen implements CompanionSetupScreen {
             if (path.to.equals(previous)) path.to = next;
         }
         if (draft.vessel != null && previous.equals(draft.vessel.initial)) draft.vessel.initial = next;
+        if (previous.equals(draft.finale)) draft.finale = next;
         draft.bookClues.replaceAll((book, islandId) -> islandId.equals(previous) ? next : islandId);
         notice = "";
     }
@@ -1240,7 +1290,7 @@ final class JourneyEditorScreen extends Screen implements CompanionSetupScreen {
         final String label;
         PiratePane(String label) { this.label = label; }
     }
-    private enum Page { ISLANDS("Islands"), ROUTES("Routes"), CLUES("Clues"), VESSEL("Ship"), PIRATE_SHIP("Pirate ship"), RULES("Rules"), READINESS("Components"); final String label; Page(String label) { this.label = label; } static Page of(String label) { for (Page page : values()) if (page.label.equals(label)) return page; return null; } }
+    private enum Page { ISLANDS("Islands"), ROUTES("Routes"), CLUES("Clues"), FINALE("Finale"), VESSEL("Ship"), PIRATE_SHIP("Pirate ship"), RULES("Rules"), READINESS("Components"); final String label; Page(String label) { this.label = label; } static Page of(String label) { for (Page page : values()) if (page.label.equals(label)) return page; return null; } }
     private static final class Draft {
         final List<Island> destinations = new ArrayList<>();
         final List<Route> routes = new ArrayList<>();
@@ -1252,6 +1302,7 @@ final class JourneyEditorScreen extends Screen implements CompanionSetupScreen {
         boolean crewCanDepart;
         boolean shipRespawns;
         boolean finiteResources;
+        String finale;
         String problem = "";
 
         static Draft read(String json) {
@@ -1314,11 +1365,16 @@ final class JourneyEditorScreen extends Screen implements CompanionSetupScreen {
             draft.crewCanDepart = config.crewCanDepart();
             draft.shipRespawns = config.shipRespawns();
             draft.finiteResources = config.finiteResources();
+            draft.finale = config.finale();
             draft.bookClues.putAll(config.bookClues());
             return draft;
         }
 
         String encode() {
+            return new String(config().encode(), StandardCharsets.UTF_8);
+        }
+
+        JourneyConfig config() {
             var islands = new LinkedHashMap<String, JourneyConfig.Destination>();
             for (var island : destinations) {
                 String id = island.id.trim();
@@ -1344,8 +1400,8 @@ final class JourneyEditorScreen extends Screen implements CompanionSetupScreen {
                     vessel.regionRevision, vessel.stores.stream().map(Draft::position).toList(), vessel.chests, vessel.respawnPoints);
             PirateShip.Design pirateDesign = pirateShip == null ? null
                     : new PirateShip.Design(pirateShip.region, pirateShip.guards, pirateShip.cannons, pirateShip.capture);
-            return new String(new JourneyConfig(islands, paths, required, registration, allowAshore, crewCanDepart, shipRespawns,
-                    bookClues, pirateDesign, finiteResources).encode(), StandardCharsets.UTF_8);
+            return new JourneyConfig(islands, paths, required, registration, allowAshore, crewCanDepart, shipRespawns,
+                    bookClues, pirateDesign, finiteResources, finale);
         }
 
         private static BlockPosition position(Position position) {

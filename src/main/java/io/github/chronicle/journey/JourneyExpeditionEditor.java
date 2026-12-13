@@ -105,6 +105,14 @@ final class JourneyExpeditionEditor {
             validateNoteClues(server, draft, previous);
             validateBookClues(server, draft, previous);
         }
+        if (draft.finale() != null && (state.section() == JourneyUi.Section.EXPEDITION || state.section() == JourneyUi.Section.VESSEL)) {
+            if (draft.bookClues().containsValue(draft.finale())) {
+                throw new IllegalArgumentException("Keep the finale visible from the start. Assign its book clue to an optional island.");
+            }
+            if (draft.vessel() != null && RouteDiscovery.clueFreePath(draft).isEmpty()) {
+                throw new IllegalArgumentException("Add a route to the finale from the initial ship dock that the crew can follow without clues.");
+            }
+        }
         var sites = AuthoringRuntime.get(server).service().state().sites();
         var journal = Journey.requireJournal(server);
         journal.requireEmpty();
@@ -117,7 +125,8 @@ final class JourneyExpeditionEditor {
             }
             var pirate = PirateShip.validateDesign(server, captured.pirateShip(), previous.pirateShip(), sites);
             captured = new JourneyConfig(captured.destinations(), captured.routes(), captured.requiredComponents(), captured.vessel(),
-                    captured.allowAshore(), captured.crewCanDepart(), captured.shipRespawns(), captured.bookClues(), pirate, captured.finiteResources());
+                    captured.allowAshore(), captured.crewCanDepart(), captured.shipRespawns(), captured.bookClues(), pirate,
+                    captured.finiteResources(), captured.finale());
         }
         var saved = Journey.saveSetup(server, state.revision(), captured);
         return view(server, state.token(), saved, state.section().savedNotice(), state.section());
@@ -130,7 +139,7 @@ final class JourneyExpeditionEditor {
                 section == JourneyUi.Section.VESSEL ? edited.requiredComponents() : previous.requiredComponents(),
                 section == JourneyUi.Section.VESSEL ? edited.vessel() : previous.vessel(),
                 rules.allowAshore(), rules.crewCanDepart(), rules.shipRespawns(), chart.bookClues(),
-                section == JourneyUi.Section.PIRATES ? edited.pirateShip() : previous.pirateShip(), rules.finiteResources());
+                section == JourneyUi.Section.PIRATES ? edited.pirateShip() : previous.pirateShip(), rules.finiteResources(), chart.finale());
     }
 
     private static void validate(JourneyConfig config, Map<String, AuthoringSite> sites, TransferJournal.Prepared evidence,
