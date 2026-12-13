@@ -101,13 +101,13 @@ final class PirateRaid {
                 int seconds = in.readUnsignedShort();
                 var phase = Phase.valueOf(in.readUTF());
                 boolean legacyGangway = schema == 14 || in.readBoolean();
-                var template = schema >= 16 && in.readBoolean() ? PirateShip.Template.read(in) : null;
+                var template = schema >= 16 && in.readBoolean() ? PirateShip.Template.read(in, schema >= 17) : null;
                 return new State(side, disabled, berth, seconds, phase, legacyGangway, template);
             }
             if (schema >= 16 && in.readBoolean()) {
                 int seconds = in.readUnsignedShort();
                 if (disabled != 0 || side != Direction.EAST) throw new IOException("Invalid planned Journey raider.");
-                return pending(seconds, PirateShip.Template.read(in));
+                return pending(seconds, PirateShip.Template.read(in, schema >= 17));
             }
             return new State(side, disabled);
         }
@@ -230,7 +230,9 @@ final class PirateRaid {
             placeTemplate(world, raid, build);
         }
         world.getOtherEntities(null, area, actor -> actor.getCommandTags().contains(tag(passage.id()))).forEach(Entity::discard);
-        for (var station : PirateDeck.guardStations(hull, raid)) {
+        var stations = raid.template() != null || raid.legacyGangway() ? PirateDeck.guardStations(hull, raid)
+                : PirateDeck.randomGuardStations(world, hull, raid, build, passage.passengers().travelers().size(), passage.id());
+        for (var station : stations) {
             var guard = EntityType.VINDICATOR.create(world, SpawnReason.EVENT);
             if (guard == null) throw new IllegalStateException("A pirate guard could not be created.");
             guard.refreshPositionAfterTeleport(Vec3d.ofBottomCenter(station));

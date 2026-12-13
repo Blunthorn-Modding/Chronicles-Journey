@@ -1,0 +1,19 @@
+{
+  "variants": {
+    "facing=north": {
+      "model": "chronicle_journey:block/cannon"
+    },
+    "facing=east": {
+      "model": "chronicle_journey:block/cannon",
+      "y": 90
+    },
+    "facing=south": {
+      "model": "chronicle_journey:block/cannon",
+      "y": 180
+    },
+    "facing=west": {
+      "model": "chronicle_journey:block/cannon",
+      "y": 270
+    }
+  }
+}

@@ -124,6 +124,10 @@ A dedicated Multiworld fixture checked the air gap, placed a player on the pirat
 
 8. Add an expedition-wide **Pirate ship** editor page. Capture a Core Region containing the organizer's build and stocked loot containers. Use Core Points for vindicator and cannon positions. Keep the saved snapshot on the server and pin it in the transfer journal before a pirate passage writes either world. Rebuild only at the start of the stop so a restart never restocks that encounter. Expeditions without a custom ship use the built-in raider.
 
+9. Give the vessel, vessel components, pirate ship, and rules separate Game setup entries. Use the Core Region's saved Start state as the pirate hull and read its fixed Core loot bindings to roll ordinary loot into the copy. Discover physical Pirate Cannon blocks in the snapshot. Pick one random clear spawn tile per traveler by default, with authored guard Points overriding the random positions. Pin the rolled loot and stations in the transfer journal before the crossing writes either world.
+
+The dev.32 native fixture captured Start through Core Regions, opened the separate Pirate ship editor, and departed with one traveler. An empty source chest produced seven diamonds from its bound table on the raider. One guard and one cannon gunner appeared, the cannon hit the vessel, and the emptied chest stayed empty after restarting. Continuing removed the raider and preserved the original build.
+
 Wayfarer's saved crossing had 39 non-air blocks inside its 7-by-5 footprint. The scaling tests schedule one rock at that size, two at 78 blocks and four at 156. A native replay loaded two saved trajectories and observed both 0.55-block rocks change their rotation on the client and hit separate parts of the hull. The journal test verifies that restarting after a claim leaves later impacts pending and that a schema 11 impact retains its original claim.
 
 ## Navigation table and organizer editor

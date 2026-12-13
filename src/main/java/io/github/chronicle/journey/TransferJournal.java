@@ -25,7 +25,7 @@ import java.util.concurrent.ThreadLocalRandom;
 /** World-owned evidence for one prepared move. Publication never applies a world effect. */
 final class TransferJournal {
     private static final int MAGIC = 0x4a545246; // JTRF
-    private static final int SCHEMA = 16;
+    private static final int SCHEMA = 17;
     private static final int CHECKSUM_BYTES = 32;
     private static final int MAX_BYTES = 9 * 1024 * 1024;
     private final AtomicDataFile file;

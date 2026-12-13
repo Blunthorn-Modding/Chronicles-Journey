@@ -61,6 +61,7 @@ public final class Journey implements ModInitializer {
     @Override
     public void onInitialize() {
         JourneyUi.register();
+        PirateCannon.register();
         if (PackagedScenarios.selected().filter(SCENARIO::equals).isEmpty()) return;
         JourneyNavigation.register();
         ServerTickEvents.END_SERVER_TICK.register(server -> JourneyTransit.tick(server, JOURNALS.get(server)));
@@ -99,10 +100,7 @@ public final class Journey implements ModInitializer {
                                     confirmPassage(context.getSource(), UuidArgumentType.getUuid(context, "id"))))))
                     .then(transfer)));
         });
-        GameSetupTools.register(new GameSetupTools.Tool("chronicle_journey:expedition", "Journey expedition",
-                "Edit the chart, vessel, pirate ship and passage rules.",
-                List.of(new GameSetupTools.Verb("editor", "Open expedition editor", GameSetupTools.Guard.EDIT, false)),
-                Journey::status, (source, verb) -> JourneyExpeditionEditor.open(source)));
+        JourneyExpeditionEditor.register(Journey::status);
     }
 
     private static int showRoutes(ServerCommandSource source) {
@@ -403,7 +401,8 @@ public final class Journey implements ModInitializer {
         var transit = JourneyTransit.plan(server, verified.danger(), live);
         PirateRaid.State raider = null;
         if (transit != null && verified.danger().level() == RouteDanger.Level.PIRATES && verified.pirateShip() != null) {
-            raider = PirateRaid.State.pending(verified.danger().raidSeconds(), PirateShip.load(server, verified.pirateShip()));
+            raider = PirateRaid.State.pending(verified.danger().raidSeconds(), PirateShip.load(server, verified.pirateShip(),
+                    passengers.travelers().size(), new java.util.Random(draft.id().getMostSignificantBits() ^ draft.id().getLeastSignificantBits())));
         }
         server.getPlayerManager().saveAllPlayerData();
         PassengerTravel.requireSaved(server, passengers, draft.source().bounds());

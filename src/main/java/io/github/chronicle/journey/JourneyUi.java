@@ -69,15 +69,29 @@ final class JourneyUi {
     record Supply(String item, long aboard, long cost, long remaining, List<Debit> food) {}
     record Debit(String item, int count) {}
 
+    enum Section {
+        EXPEDITION("expedition", "Journey expedition", "Edit islands, routes and discovery clues."),
+        VESSEL("vessel", "Vessel", "Register the crew's ship, supplies and respawn Points."),
+        COMPONENTS("vessel_components", "Vessel components", "Configure departure checks and component integrity."),
+        PIRATES("pirate_ship", "Pirate ship", "Choose the raider's saved Region and optional guard Points."),
+        RULES("rules", "Journey rules", "Configure boarding, departure and respawns.");
+
+        final String id;
+        final String label;
+        final String description;
+        Section(String id, String label, String description) {
+            this.id = id;
+            this.label = label;
+            this.description = description;
+        }
+    }
+
     record Editor(UUID token, String revision, String config, List<Site> sites, String notice, boolean editable,
-                  List<DiscoveryChoice> discoveryChoices, List<LoreBook> books) {
+                  List<DiscoveryChoice> discoveryChoices, List<LoreBook> books, Section section) {
         Editor {
             discoveryChoices = discoveryChoices == null ? List.of() : List.copyOf(discoveryChoices);
             books = books == null ? List.of() : List.copyOf(books);
-        }
-
-        Editor(UUID token, String revision, String config, List<Site> sites, String notice, boolean editable) {
-            this(token, revision, config, sites, notice, editable, List.of(), List.of());
+            section = section == null ? Section.EXPEDITION : section;
         }
     }
 

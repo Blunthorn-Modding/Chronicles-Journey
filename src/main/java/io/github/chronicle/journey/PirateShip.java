@@ -1,7 +1,9 @@
 package io.github.chronicle.journey;
 
 import io.github.chronicle.core.areas.AreaBounds;
-import io.github.chronicle.core.areas.AreaCell;
+import io.github.chronicle.core.areas.AreaChange;
+import io.github.chronicle.core.areas.AreaState;
+import io.github.chronicle.core.server.AreaChanges;
 import io.github.chronicle.core.areas.AreaSnapshot;
 import io.github.chronicle.core.areas.AreaSnapshotCodec;
 import io.github.chronicle.core.authoring.AuthoringSite;
@@ -14,15 +16,16 @@ import java.nio.file.Path;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.random.RandomGenerator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import net.minecraft.block.BlockState;
-import net.minecraft.block.ChestBlock;
-import net.minecraft.block.enums.ChestType;
 import net.minecraft.server.MinecraftServer;
-import net.minecraft.server.world.ServerWorld;
 import net.minecraft.util.WorldSavePath;
 import net.minecraft.util.math.BlockPos;
+import net.minecraft.util.math.Direction;
+import net.minecraft.world.EmptyBlockView;
 
 /** Immutable player-authored pirate ships captured from Core sites during expedition setup. */
 final class PirateShip {
@@ -48,16 +51,21 @@ final class PirateShip {
         }
     }
 
-    record Template(AreaSnapshot blocks, List<BlockPos> guards, List<BlockPos> cannons) {
+    record Template(AreaSnapshot blocks, List<BlockPos> guards, List<BlockPos> cannons, List<BlockPos> muzzles) {
         Template {
             guards = List.copyOf(guards);
             cannons = List.copyOf(cannons);
-            if (blocks.cells() > VesselInspection.MAX_CELLS || guards.size() > MAX_GUARDS || cannons.size() > MAX_CANNONS) {
+            muzzles = List.copyOf(muzzles);
+            if (muzzles.size() != cannons.size() || blocks.cells() > VesselInspection.MAX_CELLS || guards.size() > MAX_GUARDS || cannons.size() > MAX_CANNONS) {
                 throw new IllegalArgumentException("Invalid pirate ship template size.");
             }
             var occupied = new java.util.HashSet<BlockPos>();
             for (var marker : guards) requireOffset(blocks.bounds(), marker, occupied);
             for (var marker : cannons) requireOffset(blocks.bounds(), marker, occupied);
+        }
+
+        Template(AreaSnapshot blocks, List<BlockPos> guards, List<BlockPos> cannons) {
+            this(blocks, guards, cannons, cannons.stream().map(BlockPos::up).toList());
         }
 
         void write(DataOutputStream out) throws IOException {
@@ -67,136 +75,137 @@ final class PirateShip {
             out.write(snapshot);
             writeMarkers(out, guards, MAX_GUARDS);
             writeMarkers(out, cannons, MAX_CANNONS);
+            writeMarkers(out, muzzles, MAX_CANNONS);
         }
 
-        static Template read(DataInputStream in) throws IOException {
+        static Template read(DataInputStream in, boolean hasMuzzles) throws IOException {
             int length = in.readInt();
             if (length < 1 || length > MAX_TEMPLATE_BYTES || length > in.available()) {
                 throw new IOException("Invalid pirate ship snapshot length.");
             }
             var blocks = AreaSnapshotCodec.decode(in.readNBytes(length), null);
-            return new Template(blocks, readMarkers(in, MAX_GUARDS), readMarkers(in, MAX_CANNONS));
+            var guards = readMarkers(in, MAX_GUARDS);
+            var cannons = readMarkers(in, MAX_CANNONS);
+            return hasMuzzles ? new Template(blocks, guards, cannons, readMarkers(in, MAX_CANNONS))
+                    : new Template(blocks, guards, cannons);
         }
     }
 
-    static Design capture(MinecraftServer server, Design requested, Design previous,
-                          java.util.Map<String, AuthoringSite> sites) throws IOException {
+    static Design validateDesign(MinecraftServer server, Design requested, Design previous,
+                                 java.util.Map<String, AuthoringSite> sites) throws IOException {
         if (requested == null) return null;
-        if (requested.capture() != null && previous != null && previous.capture() != null && samePins(requested, previous)) {
-            return previous;
+        if (requested.equals(previous) && requested.capture() != null
+                && AreaChanges.forRegion(server, requested.region().id()).flatMap(AreaChange::start).isEmpty()) return previous;
+        var region = currentRegion(sites, requested.region());
+        var blocks = savedStart(server, region);
+        var design = new Design(new JourneyConfig.Attachment(region.id(), region.revision()), requested.guards(), List.of(), null);
+        plan(server, design, blocks, 0, new java.util.Random(0));
+        return design;
+    }
+
+    static Template load(MinecraftServer server, Design design, int crew, RandomGenerator random) throws IOException {
+        var areas = AreaChanges.forRegion(server, design.region().id());
+        if (design.capture() != null && areas.flatMap(AreaChange::start).isEmpty()) {
+            var template = legacyTemplate(server, design);
+            return new Template(PirateLoot.prepare(server, template.blocks(), random), template.guards(), template.cannons(), template.muzzles());
         }
-        var region = site(sites, requested.region(), AuthoringSite.Region.class);
-        var bounds = AreaBounds.from(region);
-        if (bounds.cells() > VesselInspection.MAX_CELLS) {
-            throw new IllegalArgumentException("The pirate ship Region may cover up to " + VesselInspection.MAX_CELLS + " blocks.");
+        var region = currentRegion(VesselSites.sites(server), design.region());
+        var blocks = savedStart(server, region);
+        return plan(server, design, PirateLoot.prepare(server, blocks, random), crew, random);
+    }
+
+    private static AuthoringSite.Region currentRegion(java.util.Map<String, AuthoringSite> sites, JourneyConfig.Attachment reference) {
+        if (!(sites.get(reference.id()) instanceof AuthoringSite.Region region)) {
+            throw new IllegalStateException("Choose a current Core Region for the pirate ship.");
         }
-        var world = VesselInspection.loadedWorld(server, bounds);
-        var guards = markers(sites, requested.guards(), bounds, world, "guard", MAX_GUARDS);
-        var cannons = markers(sites, requested.cannons(), bounds, world, "cannon", MAX_CANNONS);
-        var markerTiles = new java.util.HashSet<>(guards);
-        for (var cannon : cannons) {
-            if (!markerTiles.add(cannon)) throw new IllegalArgumentException("Pirate ship markers cannot share a deck tile.");
+        return region;
+    }
+
+    private static AreaSnapshot savedStart(MinecraftServer server, AuthoringSite.Region region) throws IOException {
+        var area = AreaChanges.forRegion(server, region.id()).orElseThrow(() ->
+                new IllegalStateException("Enable Saved states in Core Regions and capture Start for the pirate ship."));
+        if (!area.bounds().matches(region) || area.start().isEmpty()) {
+            throw new IllegalStateException("Capture Start for the current pirate ship Region in Core Regions.");
         }
-        var template = new Template(snapshot(server, world, bounds), guards, cannons);
-        byte[] encoded = encode(template);
-        String hash = fingerprint(encoded);
-        var store = new AtomicDataFile(path(server, hash), MAX_TEMPLATE_BYTES);
-        byte[] existing = store.load();
-        if (existing == null) store.save(encoded);
-        else if (!java.util.Arrays.equals(existing, encoded)) throw new IOException("Pirate ship capture hash does not match its stored content.");
-        return new Design(requested.region(), requested.guards(), requested.cannons(), hash);
+        var reference = area.requireSnapshot(AreaState.START);
+        if (reference.cells() > VesselInspection.MAX_CELLS || reference.encodedBytes() > MAX_TEMPLATE_BYTES) {
+            throw new IllegalArgumentException("The pirate ship Start state may cover up to 4,096 cells and 1 MiB.");
+        }
+        return AreaChanges.snapshots(server).load(reference);
     }
 
-    private static boolean samePins(Design left, Design right) {
-        return right != null && samePin(left.region(), right.region()) && samePins(left.guards(), right.guards())
-                && samePins(left.cannons(), right.cannons());
-    }
-
-    private static boolean samePins(List<JourneyConfig.Attachment> left, List<JourneyConfig.Attachment> right) {
-        if (left.size() != right.size()) return false;
-        for (int index = 0; index < left.size(); index++) if (!samePin(left.get(index), right.get(index))) return false;
-        return true;
-    }
-
-    private static boolean samePin(JourneyConfig.Attachment left, JourneyConfig.Attachment right) {
-        return left.id().equals(right.id()) && left.revision() == right.revision();
-    }
-
-    static Template load(MinecraftServer server, Design design) throws IOException {
-        if (design == null) return null;
-        if (design.capture() == null) throw new IOException("Capture the pirate ship in the expedition editor before departure.");
+    private static Template legacyTemplate(MinecraftServer server, Design design) throws IOException {
         var bytes = new AtomicDataFile(path(server, design.capture()), MAX_TEMPLATE_BYTES).load();
         if (bytes == null || !fingerprint(bytes).equals(design.capture())) {
-            throw new IOException("The captured pirate ship is unavailable or has changed.");
+            throw new IOException("The old pirate ship capture is unavailable. Capture Start in Core Regions.");
         }
         try (var input = new DataInputStream(new ByteArrayInputStream(bytes))) {
-            var template = Template.read(input);
+            var template = Template.read(input, false);
             if (input.available() != 0) throw new IOException("Unexpected data after pirate ship snapshot.");
             return template;
         }
     }
 
-    private static AreaSnapshot snapshot(MinecraftServer server, ServerWorld world, AreaBounds bounds) {
-        var cells = new ArrayList<AreaCell>(bounds.cells());
-        var palette = new LinkedHashMap<String, Integer>();
-        var entities = new LinkedHashMap<Integer, String>();
-        for (int index = 0; index < bounds.cells(); index++) {
-            BlockPos pos = VesselTransfer.position(bounds, index);
-            BlockState state = world.getBlockState(pos);
-            if (!state.getFluidState().isEmpty()) throw new IllegalArgumentException("Pirate ship contains fluid or a waterlogged block at " + pos.toShortString() + ".");
-            if ((state.isOf(net.minecraft.block.Blocks.CHEST) || state.isOf(net.minecraft.block.Blocks.TRAPPED_CHEST))
-                    && state.get(ChestBlock.CHEST_TYPE) != ChestType.SINGLE && doublePartner(world, bounds, pos, state) == null) {
-                throw new IllegalArgumentException("Both halves of the pirate ship chest at " + pos.toShortString() + " must be inside the Region.");
+    private static Template plan(MinecraftServer server, Design design, AreaSnapshot blocks, int crew, RandomGenerator random) {
+        var bounds = blocks.bounds();
+        var min = VesselInspection.position(bounds.min());
+        var palette = new HashMap<String, BlockState>();
+        var build = new LinkedHashMap<BlockPos, BlockState>();
+        for (int i = 0; i < blocks.cells(); i++) {
+            var cell = blocks.cell(i);
+            var state = palette.computeIfAbsent(cell.blockStateJson(), ignored -> VesselTransfer.decode(server, cell));
+            if (!state.getFluidState().isEmpty()) throw new IllegalStateException("Remove fluids from the pirate ship Start state.");
+            if (!state.isAir()) build.put(VesselTransfer.position(bounds, i).subtract(min), state);
+        }
+        if (build.isEmpty()) throw new IllegalStateException("The pirate ship Start state contains no blocks.");
+        var safeTiles = new ArrayList<BlockPos>();
+        for (var entry : build.entrySet()) {
+            var floor = entry.getKey();
+            if (!PirateCannon.isCannon(entry.getValue()) && floor.getY() + 1 < bounds.sizeY()
+                    && entry.getValue().isSideSolidFullSquare(EmptyBlockView.INSTANCE, floor, Direction.UP)
+                    && clear(build, floor.up()) && clear(build, floor.up(2))) safeTiles.add(floor.up());
+        }
+        var guards = new ArrayList<BlockPos>();
+        var sites = VesselSites.sites(server);
+        for (var reference : design.guards()) {
+            if (!(sites.get(reference.id()) instanceof AuthoringSite.Location point) || point.revision() != reference.revision()
+                    || !bounds.dimension().equals(point.dimension())) {
+                throw new IllegalStateException("Choose the current Core guard Point " + reference.id() + ".");
             }
-            AreaCell cell = io.github.chronicle.core.server.AreaChanges.captureCell(server, world, pos, bounds, true);
-            int paletteIndex = palette.computeIfAbsent(cell.blockStateJson(), ignored -> palette.size());
-            if (cell.blockEntityNbt() != null) entities.put(index, cell.blockEntityNbt());
-            cells.add(cell);
+            var tile = BlockPos.ofFloored(point.x(), point.y(), point.z()).subtract(min);
+            if (!safeTiles.remove(tile)) throw new IllegalStateException("Guard Point " + point.id() + " needs a distinct clear deck tile.");
+            guards.add(tile);
         }
-        if (cells.stream().allMatch(cell -> cell.blockEntityNbt() == null && cell.blockStateJson().contains("minecraft:air"))) {
-            throw new IllegalArgumentException("Pirate ship Region contains no blocks.");
+        var cannons = new ArrayList<BlockPos>();
+        var muzzles = new ArrayList<BlockPos>();
+        for (var entry : build.entrySet()) {
+            if (!PirateCannon.isCannon(entry.getValue())) continue;
+            if (cannons.size() == MAX_CANNONS) throw new IllegalStateException("A pirate ship may carry up to eight cannons.");
+            var cannon = entry.getKey();
+            var facing = PirateCannon.facing(entry.getValue());
+            var station = List.of(cannon.offset(facing.getOpposite()), cannon.offset(facing.rotateYClockwise()),
+                    cannon.offset(facing.rotateYCounterclockwise())).stream().filter(safeTiles::contains).findFirst().orElseThrow(() ->
+                    new IllegalStateException("Leave a clear deck tile behind or beside the pirate cannon at " + min.add(cannon).toShortString() + "."));
+            safeTiles.remove(station);
+            cannons.add(station);
+            muzzles.add(cannon);
         }
-        int[] indices = new int[cells.size()];
-        for (int index = 0; index < cells.size(); index++) indices[index] = palette.get(cells.get(index).blockStateJson());
-        return new AreaSnapshot(bounds, List.copyOf(palette.keySet()), indices, entities);
+        if (guards.isEmpty()) guards.addAll(randomGuards(safeTiles, crew, random));
+        return new Template(blocks, guards, cannons, muzzles);
     }
 
-    private static List<BlockPos> markers(java.util.Map<String, AuthoringSite> sites, List<JourneyConfig.Attachment> requested,
-                                          AreaBounds bounds, ServerWorld world, String label, int maximum) {
-        if (requested.size() > maximum) throw new IllegalArgumentException("Too many pirate ship " + label + " markers.");
-        var result = new ArrayList<BlockPos>();
-        for (var attachment : requested) {
-            var point = site(sites, attachment, AuthoringSite.Location.class);
-            if (!point.dimension().equals(bounds.dimension())) throw new IllegalArgumentException("Pirate ship " + label + " Point " + point.id() + " is in another world.");
-            var feet = BlockPos.ofFloored(point.x(), point.y(), point.z());
-            var floor = feet.down();
-            if (!inside(bounds, floor) || !inside(bounds, feet) || !inside(bounds, feet.up()) || !world.getBlockState(floor).isSideSolidFullSquare(world, floor, net.minecraft.util.math.Direction.UP)
-                    || !world.getBlockState(feet).getCollisionShape(world, feet).isEmpty()
-                    || !world.getBlockState(feet.up()).getCollisionShape(world, feet.up()).isEmpty()) {
-                throw new IllegalArgumentException("Pirate ship " + label + " Point " + point.id() + " needs a clear deck tile inside the Region.");
-            }
-            var offset = feet.subtract(VesselInspection.position(bounds.min()));
-            if (result.contains(offset)) {
-                throw new IllegalArgumentException("Pirate ship markers cannot share a deck tile.");
-            }
-            result.add(offset);
+    static List<BlockPos> randomGuards(List<BlockPos> safeTiles, int crew, RandomGenerator random) {
+        var remaining = new ArrayList<>(safeTiles);
+        var guards = new ArrayList<BlockPos>();
+        for (int i = 0; i < Math.min(crew, MAX_GUARDS) && !remaining.isEmpty(); i++) {
+            guards.add(remaining.remove(random.nextInt(remaining.size())));
         }
-        return List.copyOf(result);
+        return List.copyOf(guards);
     }
 
-    private static boolean inside(AreaBounds bounds, BlockPos pos) {
-        return pos.getX() >= bounds.min().x() && pos.getX() <= bounds.max().x()
-                && pos.getY() >= bounds.min().y() && pos.getY() <= bounds.max().y()
-                && pos.getZ() >= bounds.min().z() && pos.getZ() <= bounds.max().z();
-    }
-
-    private static BlockPos doublePartner(ServerWorld world, AreaBounds bounds, BlockPos position, BlockState state) {
-        for (var direction : net.minecraft.util.math.Direction.Type.HORIZONTAL) {
-            var adjacent = position.offset(direction);
-            var other = world.getBlockState(adjacent);
-            if (other.isOf(state.getBlock()) && other.get(ChestBlock.CHEST_TYPE) != ChestType.SINGLE && inside(bounds, adjacent)) return adjacent;
-        }
-        return null;
+    private static boolean clear(java.util.Map<BlockPos, BlockState> build, BlockPos pos) {
+        var state = build.get(pos);
+        return state == null || state.getCollisionShape(EmptyBlockView.INSTANCE, pos).isEmpty();
     }
 
     private static void requireOffset(AreaBounds bounds, BlockPos offset, java.util.Set<BlockPos> seen) {
@@ -205,15 +214,6 @@ final class PirateShip {
                 || !seen.add(offset)) {
             throw new IllegalArgumentException("Invalid pirate ship marker offset.");
         }
-    }
-
-    private static <T extends AuthoringSite> T site(java.util.Map<String, AuthoringSite> sites,
-                                                     JourneyConfig.Attachment attachment, Class<T> type) {
-        var actual = sites.get(attachment.id());
-        if (!type.isInstance(actual) || actual.revision() != attachment.revision()) {
-            throw new IllegalArgumentException("Choose the current Core site for " + attachment.id() + ".");
-        }
-        return type.cast(actual);
     }
 
     private static void writeMarkers(DataOutputStream out, List<BlockPos> positions, int maximum) throws IOException {
@@ -228,14 +228,6 @@ final class PirateShip {
         var result = new ArrayList<BlockPos>(count);
         for (int index = 0; index < count; index++) result.add(BlockPos.fromLong(in.readLong()));
         return List.copyOf(result);
-    }
-
-    private static byte[] encode(Template template) throws IOException {
-        var bytes = new java.io.ByteArrayOutputStream();
-        try (var output = new DataOutputStream(bytes)) { template.write(output); }
-        byte[] encoded = bytes.toByteArray();
-        if (encoded.length > MAX_TEMPLATE_BYTES) throw new IOException("Pirate ship snapshot exceeds 1 MiB.");
-        return encoded;
     }
 
     private static Path path(MinecraftServer server, String hash) {

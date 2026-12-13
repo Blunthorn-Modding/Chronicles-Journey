@@ -6,12 +6,12 @@ If the test server has several scenarios installed, use `{"schema":1,"scenarioId
 
 ## Set up an expedition in game
 
-Create each landing Point in Chronicle's Locations editor. Use **Regions** to mark the hull, deck and the space the crew stands in. Operator editing mode and a non-active session are required to save Journey settings. In the Chronicle menu, open **Game setup → Journey expedition → Open expedition editor**.
+Create each landing Point in Chronicle's Locations editor. Use **Regions** to mark the hull, deck and the space the crew stands in. Operator editing mode and a non-active session are required to save Journey settings. In the Chronicle menu, open **Game setup → Journey expedition**.
 
 1. In **Islands**, add or select an island in the left list. Give it a name and choose its Core landing Point. Click the chart or enter its X and Y coordinates to place its marker.
 2. In **Routes**, add or select a route by its destination in the left list. Set its origin, destination and distance under **Route**. Add a separate route for the return. In **Costs**, use **Add cost** to choose Fuel, Food or Other item, then select existing costs on the left and edit them on the right. A route with no costs is free. For an island discovery, use **Clues**.
-3. In **Vessel**, register the ship and choose its initial dock and hull Region. In Core's Locations editor, mark each supply chest or barrel with a **Block** site, then choose it with **Add supply chest**. **Add respawn Point** is directly below it. For an engine, mark the whole assembly with a Core Region and select it for a component in **Readiness**. Saving captures the blocks in that Region.
-4. In **Rules**, choose whether crew may stay ashore, who can confirm departure, and whether ship respawns are enabled. Save the expedition to apply the settings.
+3. Open **Game setup → Vessel**, register the ship and choose its initial dock and hull Region. In Core's Locations editor, mark each supply chest or barrel with a **Block** site, then choose it with **Add supply chest**. **Add respawn Point** is directly below it. For an engine, mark the whole assembly with a Core Region and select it for a component in **Game setup → Vessel components**. Saving captures the blocks in that Region.
+4. In **Game setup → Journey rules**, choose whether crew may stay ashore, who can confirm departure, and whether ship respawns are enabled. Save each editor to apply its settings.
 
 The left lists support scrolling. Use Core Locations and Regions to mark any new ship fixtures where the ship is currently docked.
 
@@ -37,14 +37,14 @@ Choose **Pirate waters** to give a route a chance of a pirate stop. Set **Boardi
 
 ### Build your own pirate ship
 
-1. Build the raider in a campaign world. Fill the loot chests or barrels with the items you want the crew to find. Register a Core **Region** around the build with enough room for the ship, its fixtures, and the deck markers.
-2. Register a Core **Point** on a clear deck tile for each axe guard, up to 24. Build each cannon from blocks and register a Point beside it where its pillager gunner should stand, up to eight. Shots originate at the gunner's shoulder height. Leave two clear blocks above the solid deck at each marker.
-3. Open **Game setup → Journey expedition → Pirate ship**. Choose the Region, add the guard and cannon Points, then select **Save expedition**. This capture is used on the campaign's Pirate waters routes. Journey places it in its original orientation across an air gap, keeping the lowest marked deck near the crew's deck height.
-4. To change the ship or its loot, edit the original build, select **Recapture ship**, and save. Adding or removing a Point also takes a new capture. Use **Use built-in ship** to switch back to the standard raider.
+1. Build the raider outside the crew vessel and docks. Place **Pirate Cannon** blocks from the Creative inventory, up to eight, with a clear standing tile behind or beside each one. The block marks the cannon and Journey finds the gunner position.
+2. In Core **Loot Tables**, make a table of items for the raider. Bind a single chest or barrel to it through **Chests**. A new copy rolls its own loot each raid. Use permanent chests for Core Books & Lore deliveries, which rely on a fixed chest and campaign receipts.
+3. In Core **Regions**, register the hull and the space above its deck. Enable **Saved states** and capture **Start**. Open **Game setup → Pirate ship**, select that Region, and save. Update the Start state in Regions whenever the build changes.
+4. Leave the guard list empty for one axe guard per traveler, up to 24 and limited by safe deck space. To place guards exactly, add one Core Point at each chosen deck tile. These Points replace random placement.
 
-Each raid begins with a fresh copy. Loot taken during a raid stays taken if the server restarts. Blocks placed inside the raider's Region during the encounter are removed with it. You can leave the guard and cannon lists empty. With no cannons, the boarding timer controls when the voyage can continue. If you expand the transit area for a larger raider, keep the full arrival footprint clear and loaded.
+Raid copies preserve the authored orientation and appear across open air. Each committed raid saves the chosen positions and rolled chest contents. Loot taken before a restart stays taken. A raider with no cannons uses the full boarding timer. Original dev.31 ships can still sail from their existing capture. Capture a Core Start state to adopt cannon blocks and the current authoring workflow.
 
-Everyone in the traveling crew sees the boarding timer. When it expires, the cannons stop and the loot barrel closes. The raider stays in place until the crew is aboard their own vessel. Once both cannons are silenced or the timer ends, use **Continue voyage** at the navigation table to resume the paid passage. The second leg has no additional supply charge. For a guaranteed pirate stop in a test world, set the route’s incident chance to 100%.
+Everyone in the traveling crew sees the boarding timer. When it expires, the cannons stop and the loot barrel closes. The raider stays in place until the crew is aboard their own vessel. Once all active cannons are silenced or the timer ends, use **Continue voyage** at the navigation table to resume the paid passage. The second leg has no additional supply charge. For a guaranteed pirate stop in a test world, set the route’s incident chance to 100%.
 
 Operators can see the countdown. The crew sees an underway message with no duration. The ship continues automatically when every traveler is online and standing safely aboard, the vessel is free of fire and the destination is clear. Journey carries the ship and cargo as they actually are at the end of the storm. The second leg is free and the chart only records the planned destination on arrival.
 
@@ -56,7 +56,7 @@ The solo review pack contains one prepared dedicated save under `Journey Review 
 
 ## Configuration file reference
 
-The editor saves `world/chronicle/journey.json` in schema 12. Schemas 1 through 11 still load, including earlier Event-based routes and notes. Earlier routes keep danger off until configured. Older readiness components require 100% of their recorded block types. Earlier charts get default marker positions and a route distance of 1 wherever those fields were absent. Schema 5 per-traveler bread and schema 5–6 distance × crew bread become pooled food at the same bread-equivalent quantity. To edit the file directly, stop the server. Replace the illustrative dimension keys, site IDs and revisions with those of your map.
+The editors save `world/chronicle/journey.json` in schema 12 or 13 with a custom pirate ship. Earlier schemas still load, including earlier Event-based routes and notes. Earlier routes keep danger off until configured. Older readiness components require 100% of their recorded block types. Earlier charts get default marker positions and a route distance of 1 wherever those fields were absent. Schema 5 per-traveler bread and schema 5–6 distance × crew bread become pooled food at the same bread-equivalent quantity. To edit the file directly, stop the server. Replace the illustrative dimension keys, site IDs and revisions with those of your map.
 
 ```json
 {
@@ -135,7 +135,7 @@ The crew reads discovered notes in **Notes** on the navigation table. A note app
 
 ## Physical readiness
 
-In **Readiness**, add a component such as an engine, deck or steering assembly and select its Region. Each of the 16 supported components can capture up to 512 non-air blocks inside the hull. Use blocks supported by the transfer pilot, such as iron blocks and oak planks. The captured pattern follows the hull on later passages. Use **Recapture region** and save after deliberately rebuilding a component.
+In **Vessel components**, add a component such as an engine, deck or steering assembly and select its Region. Each of the 16 supported components can capture up to 512 non-air blocks inside the hull. Use blocks supported by the transfer pilot, such as iron blocks and oak planks. The captured pattern follows the hull on later passages. Use **Recapture region** and save after deliberately rebuilding a component.
 
 Set **Minimum (%)** to the share of baseline positions that must still match. A four-block deck at 75% can travel with three matching blocks. An engine at 100% needs every captured block. The check compares the exact fraction to the threshold. Decorations outside those positions have no effect on integrity.
 
@@ -143,7 +143,7 @@ Leave **Replacement tag** blank for exact materials. To allow interchangeable pl
 
 The navigation table's **Ship condition** page shows current integrity and the minimum for each component. Inspection also shows block counts and gives a repair location when integrity is below the minimum. Journey checks the live blocks again at confirmation. Damage and repairs move with the ship.
 
-An empty `requiredComponents` list leaves readiness unconfigured. Use the **Readiness** tab to add components to an existing save. Resolve any prepared transfer before saving editor changes. Recovery of a committed passage uses the snapshots that were already approved.
+An empty `requiredComponents` list leaves readiness unconfigured. Use the **Vessel components** entry to add components to an existing save. Resolve any prepared transfer before saving editor changes. Recovery of a committed passage uses the snapshots that were already approved.
 
 ## Ship respawns and crew roles
 
@@ -172,7 +172,7 @@ Resolve unfinished deliveries before carrying a book. For general lore that uses
 
 ## Unoccupied transfer pilot
 
-Use a disposable dedicated server with `-Dchronicle.journey.enableUnoccupiedTransfer=true`. The pilot requires a Journey-only instance with an inactive or paused session, Building Mode off, no players or saved player data, no Core-managed loot chests in either footprint, and no map assignments or saved Areas. Use loaded, empty landing footprints and supported vanilla blocks such as planks, logs, stone, glass, iron blocks, plain chests, barrels, lecterns and signs with onboard mounts.
+Use a disposable dedicated server with `-Dchronicle.journey.enableUnoccupiedTransfer=true`. The pilot requires a Journey-only instance with an inactive or paused session, Building Mode off, no players or saved player data, no Core-managed loot chests in either footprint, and no map assignments or overlapping Core saved Regions. Use loaded, empty landing footprints and supported vanilla blocks such as planks, logs, stone, glass, iron blocks, plain chests, barrels, lecterns and signs with onboard mounts.
 
 1. Prepare a registered vessel with `/chronicle journey transfer prepare <route>`. For an unregistered vessel, append `<region>` and the absolute `x y z` of a single chest or barrel for a paid route. Review the quote before committing.
 2. From the server console run `chronicle journey transfer commit <id>` after reviewing the quote. The server checks the draft again, saves its commit stage, and keeps player connections out until the move is complete.

@@ -79,13 +79,17 @@ final class VesselTransfer {
 
     private static void requireFixture(MinecraftServer server) {
         var loader = FabricLoader.getInstance();
-        if (loader.isModLoaded("quiet_below") || loader.isModLoaded("last_council")
-                || !MapSiteAssignments.bindings(server).isEmpty() || !AreaChanges.catalog(server).areas().isEmpty()) {
-            throw new IllegalStateException("Use a Journey-only fixture without map assignments or saved Areas.");
+        if (loader.isModLoaded("quiet_below") || loader.isModLoaded("last_council") || !MapSiteAssignments.bindings(server).isEmpty()) {
+            throw new IllegalStateException("Use a Journey-only world without map assignments.");
         }
     }
 
     static void requireUnbound(MinecraftServer server, AreaBounds source, AreaBounds landing) {
+        for (var area : AreaChanges.catalog(server).areas().values()) {
+            if (VesselInspection.overlaps(area.bounds(), source) || VesselInspection.overlaps(area.bounds(), landing)) {
+                throw new IllegalStateException("Saved Core Region " + area.bounds().regionId() + " overlaps the crew vessel or landing footprint.");
+            }
+        }
         for (var binding : ChestAuthoring.service(server).state().bindings().values()) {
             String dimension;
             Vec3d center;

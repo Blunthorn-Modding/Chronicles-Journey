@@ -27,18 +27,28 @@ final class JourneyExpeditionEditor {
 
     private JourneyExpeditionEditor() {}
 
-    static String open(ServerCommandSource source) throws IOException {
+    static void register(java.util.function.Function<ServerCommandSource, GameSetupTools.Status> expeditionStatus) {
+        for (var section : JourneyUi.Section.values()) {
+            GameSetupTools.register(new GameSetupTools.Tool("chronicle_journey:" + section.id, section.label, section.description,
+                    List.of(new GameSetupTools.Verb("editor", "Edit " + section.label.toLowerCase(java.util.Locale.ROOT), GameSetupTools.Guard.EDIT, false)),
+                    section == JourneyUi.Section.EXPEDITION ? expeditionStatus
+                            : source -> new GameSetupTools.Status(0, List.of(), Map.of()),
+                    (source, verb) -> open(source, section)));
+        }
+    }
+
+    private static String open(ServerCommandSource source, JourneyUi.Section section) throws IOException {
         requireEditing(source);
         var player = source.getPlayer();
         if (player == null || !ServerPlayNetworking.canSend(player, JourneyUi.View.ID)) {
             throw new IllegalStateException("Open the editor in game with the matching Journey client.");
         }
         var server = source.getServer();
-        var view = view(server, UUID.randomUUID(), Journey.editorSetup(server), "");
+        var view = view(server, UUID.randomUUID(), Journey.editorSetup(server), "", section);
         JourneyNavigation.close(player.networkHandler);
         EDITORS.put(player.networkHandler, view);
         ServerPlayNetworking.send(player, JourneyUi.View.editor(view, true));
-        return "Opened Journey expedition editor.";
+        return "Opened " + section.label + ".";
     }
 
     static void close(ServerPlayNetworkHandler handler) {
@@ -52,7 +62,8 @@ final class JourneyExpeditionEditor {
         var denied = GameSetupTools.guardReason(source, GameSetupTools.Guard.EDIT);
         if (denied != null) {
             EDITORS.remove(player.networkHandler);
-            ServerPlayNetworking.send(player, JourneyUi.View.editor(new JourneyUi.Editor(state.token(), "", "", List.of(), denied, false), false));
+            ServerPlayNetworking.send(player, JourneyUi.View.editor(new JourneyUi.Editor(state.token(), "", "", List.of(), denied, false,
+                    List.of(), List.of(), state.section()), false));
             return;
         }
         JourneyUi.Editor view;
@@ -61,26 +72,41 @@ final class JourneyExpeditionEditor {
             if (!state.revision().equals(setup.configHash())) {
                 throw new IllegalStateException("Another editor saved the expedition. Reopen to review that version.");
             }
-            var draft = JourneyConfig.decode(request.value().getBytes(StandardCharsets.UTF_8));
-            validateNoteClues(server, draft, setup.config());
-            validateBookClues(server, draft, setup.config());
+            var previous = setup.config() == null ? JourneyConfig.empty() : setup.config();
+            var draft = scope(state.section(), JourneyConfig.decode(request.value().getBytes(StandardCharsets.UTF_8)), previous);
+            if (state.section() == JourneyUi.Section.EXPEDITION) {
+                validateNoteClues(server, draft, previous);
+                validateBookClues(server, draft, previous);
+            }
             var sites = AuthoringRuntime.get(server).service().state().sites();
             var journal = Journey.requireJournal(server);
             journal.requireEmpty();
             var evidence = journal.current();
             var captured = VesselSites.capture(server, draft, setup.config(), evidence);
-            var pirate = PirateShip.capture(server, captured.pirateShip(), setup.config() == null ? null : setup.config().pirateShip(), sites);
-            captured = new JourneyConfig(captured.destinations(), captured.routes(), captured.requiredComponents(), captured.vessel(),
-                    captured.allowAshore(), captured.crewCanDepart(), captured.shipRespawns(), captured.bookClues(), pirate);
+            if (state.section() == JourneyUi.Section.PIRATES) {
+                var pirate = PirateShip.validateDesign(server, captured.pirateShip(), previous.pirateShip(), sites);
+                captured = new JourneyConfig(captured.destinations(), captured.routes(), captured.requiredComponents(), captured.vessel(),
+                        captured.allowAshore(), captured.crewCanDepart(), captured.shipRespawns(), captured.bookClues(), pirate);
+            }
             validate(captured, sites, evidence, Journey.openedClues(server));
             var saved = Journey.saveSetup(server, state.revision(), captured);
-            view = view(server, state.token(), saved, "Expedition saved.");
+            view = view(server, state.token(), saved, "Expedition saved.", state.section());
             EDITORS.put(player.networkHandler, view);
         } catch (IllegalArgumentException | IllegalStateException | IOException failure) {
             view = new JourneyUi.Editor(state.token(), state.revision(), state.config(), state.sites(), JourneyNavigation.message(failure), true,
-                    state.discoveryChoices(), state.books());
+                    state.discoveryChoices(), state.books(), state.section());
         }
         ServerPlayNetworking.send(player, JourneyUi.View.editor(view, false));
+    }
+
+    private static JourneyConfig scope(JourneyUi.Section section, JourneyConfig edited, JourneyConfig previous) {
+        var chart = section == JourneyUi.Section.EXPEDITION ? edited : previous;
+        var rules = section == JourneyUi.Section.RULES ? edited : previous;
+        return new JourneyConfig(chart.destinations(), chart.routes(),
+                section == JourneyUi.Section.COMPONENTS ? edited.requiredComponents() : previous.requiredComponents(),
+                section == JourneyUi.Section.VESSEL ? edited.vessel() : previous.vessel(),
+                rules.allowAshore(), rules.crewCanDepart(), rules.shipRespawns(), chart.bookClues(),
+                section == JourneyUi.Section.PIRATES ? edited.pirateShip() : previous.pirateShip());
     }
 
     private static void validate(JourneyConfig config, Map<String, AuthoringSite> sites, TransferJournal.Prepared evidence,
@@ -153,7 +179,7 @@ final class JourneyExpeditionEditor {
         }
     }
 
-    private static JourneyUi.Editor view(MinecraftServer server, UUID token, Journey.Setup setup, String notice) {
+    private static JourneyUi.Editor view(MinecraftServer server, UUID token, Journey.Setup setup, String notice, JourneyUi.Section section) {
         var config = setup.config() == null ? JourneyConfig.empty() : setup.config();
         var sites = AuthoringRuntime.get(server).service().state().sites().values().stream()
                 .filter(site -> !(site instanceof AuthoringSite.Anchor anchor) || VesselSites.container(anchor))
@@ -165,7 +191,7 @@ final class JourneyExpeditionEditor {
                     case AuthoringSite.Anchor ignored -> JourneyUi.SiteKind.CONTAINER;
                 })).toList();
         return new JourneyUi.Editor(token, setup.configHash(), new String(config.encode(), StandardCharsets.UTF_8), sites, notice, true,
-                discoveryChoices(server), books(server));
+                discoveryChoices(server), books(server), section);
     }
 
     private static List<JourneyUi.LoreBook> books(MinecraftServer server) {

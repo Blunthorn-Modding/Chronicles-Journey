@@ -71,7 +71,7 @@ final class PirateDeck {
     }
 
     static BlockPos muzzle(AreaBounds hull, PirateRaid.State raid, int gunner) {
-        if (raid.template() != null) return gunnerStation(hull, raid, gunner).up();
+        if (raid.template() != null) return templateOrigin(raid).add(raid.template().muzzles().get(gunner));
         return local(anchor(hull, raid), raid.side(), -2, gunner == 0 ? -2 : 2, 1);
     }
 
@@ -133,6 +133,17 @@ final class PirateDeck {
         var anchor = anchor(hull, raid);
         return List.of(local(anchor, raid.side(), -1, -3, 1), local(anchor, raid.side(), -1, 0, 1),
                 local(anchor, raid.side(), -1, 3, 1));
+    }
+
+    static List<BlockPos> randomGuardStations(net.minecraft.server.world.ServerWorld world, AreaBounds hull, PirateRaid.State raid,
+                                            Map<BlockPos, BlockState> build, int crew, java.util.UUID passage) {
+        var anchor = anchor(hull, raid);
+        var candidates = build.keySet().stream().filter(pos -> pos.getY() == anchor.getY())
+                .filter(pos -> world.getBlockState(pos).isSideSolidFullSquare(world, pos, Direction.UP)).map(BlockPos::up)
+                .filter(pos -> world.getBlockState(pos).getCollisionShape(world, pos).isEmpty()
+                        && world.getBlockState(pos.up()).getCollisionShape(world, pos.up()).isEmpty())
+                .filter(pos -> !pos.equals(gunnerStation(hull, raid, 0)) && !pos.equals(gunnerStation(hull, raid, 1))).toList();
+        return PirateShip.randomGuards(candidates, crew, new java.util.Random(passage.getMostSignificantBits() ^ passage.getLeastSignificantBits()));
     }
 
     static Box bounds(Map<BlockPos, BlockState> build) {

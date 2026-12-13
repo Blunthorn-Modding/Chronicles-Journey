@@ -58,6 +58,17 @@ final class PirateDeckTest {
         assertFalse(underway.disarmed());
     }
 
+    @Test
+    void randomGuardCountFollowsCrewAndAvailableDeckTiles() {
+        var deck = java.util.stream.IntStream.range(0, 30).mapToObj(x -> new BlockPos(x, 1, 0)).toList();
+        var guards = PirateShip.randomGuards(deck, 5, new java.util.Random(42));
+        assertEquals(5, guards.size());
+        assertEquals(5, new java.util.HashSet<>(guards).size());
+        assertEquals(guards, PirateShip.randomGuards(deck, 5, new java.util.Random(42)));
+        assertEquals(24, PirateShip.randomGuards(deck, 30, new java.util.Random(42)).size());
+        assertEquals(2, PirateShip.randomGuards(deck.subList(0, 2), 5, new java.util.Random(42)).size());
+    }
+
     private static PirateShip.Template template(List<BlockPos> cannons) {
         var bounds = new AreaBounds("pirates", "minecraft:overworld", 1, new BlockPosition(100, 80, 200), new BlockPosition(104, 82, 202));
         var indices = new int[bounds.cells()];
@@ -72,7 +83,7 @@ final class PirateDeckTest {
             state.write(out);
         }
         try (var in = new DataInputStream(new ByteArrayInputStream(bytes.toByteArray()))) {
-            var restored = PirateRaid.State.read(in, 16);
+            var restored = PirateRaid.State.read(in, 17);
             assertEquals(-1, in.read());
             return restored;
         }
