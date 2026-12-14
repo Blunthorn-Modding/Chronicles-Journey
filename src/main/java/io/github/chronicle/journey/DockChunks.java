@@ -21,7 +21,7 @@ final class DockChunks {
 
     private DockChunks() { }
 
-    static void request(MinecraftServer server, List<AreaBounds> footprints) {
+    static boolean tryRequest(MinecraftServer server, List<AreaBounds> footprints) {
         var chunks = new LinkedHashSet<Ticket>();
         for (var bounds : footprints) {
             var world = VesselInspection.worldFor(server, bounds);
@@ -37,9 +37,9 @@ final class DockChunks {
         int now = server.getTicks();
         var previous = LEASES.get(server);
         if (previous != null) {
-            if (previous.chunks().equals(chunks) && now - previous.requestedAt() < TICKET_TICKS - 100) return;
+            if (previous.chunks().equals(chunks) && now - previous.requestedAt() < TICKET_TICKS - 100) return true;
             if (!previous.chunks().equals(chunks) && now - previous.requestedAt() < 60) {
-                throw new IllegalStateException("Another Journey dock is loading. Try again in a few seconds.");
+                return false;
             }
         }
         for (var chunk : chunks) chunk.world().getChunkManager().addTicket(TICKET, chunk.pos(), 0);
@@ -47,13 +47,16 @@ final class DockChunks {
             for (var chunk : previous.chunks()) if (!chunks.contains(chunk)) remove(chunk);
         }
         LEASES.put(server, new Lease(Set.copyOf(chunks), now));
+        return true;
     }
 
     static void await(MinecraftServer server, List<AreaBounds> footprints) {
         try {
             for (var footprint : footprints) VesselInspection.loadedWorld(server, footprint);
         } catch (VesselInspection.UnloadedFootprint unloaded) {
-            request(server, footprints);
+            if (!tryRequest(server, footprints)) {
+                throw new IllegalStateException("Another Journey dock is loading. Try again in a few seconds.");
+            }
             throw new VesselInspection.UnloadedFootprint("Journey is loading the passage footprints. Try continuing in a moment.");
         }
     }

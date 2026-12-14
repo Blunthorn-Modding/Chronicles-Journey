@@ -21,10 +21,10 @@ final class JourneyUi {
         PayloadTypeRegistry.playS2C().register(View.ID, View.CODEC);
     }
 
-    enum Action { SELECT, REFRESH, REVIEW, CONFIRM, BACK, SAVE, CONTINUE, BIND_LOOT, CLEAR_LOOT, CLOSE_EDITOR, LOAD_DOCK }
+    enum Action { SELECT, REFRESH, REVIEW, CONFIRM, BACK, SAVE, CONTINUE, BIND_LOOT, CLEAR_LOOT, CLOSE_EDITOR }
 
     record Request(Action action, UUID token, String value) implements CustomPayload {
-        static final Id<Request> ID = new Id<>(Identifier.of("chronicle_journey", "ui_request_v13"));
+        static final Id<Request> ID = new Id<>(Identifier.of("chronicle_journey", "ui_request_v14"));
         static final PacketCodec<RegistryByteBuf, Request> CODEC = PacketCodec.ofStatic((buf, value) -> {
             buf.writeEnumConstant(value.action);
             buf.writeUuid(value.token);
@@ -38,7 +38,7 @@ final class JourneyUi {
     }
 
     record View(boolean editor, boolean open, String data) implements CustomPayload {
-        static final Id<View> ID = new Id<>(Identifier.of("chronicle_journey", "ui_view_v13"));
+        static final Id<View> ID = new Id<>(Identifier.of("chronicle_journey", "ui_view_v14"));
         static final PacketCodec<RegistryByteBuf, View> CODEC = PacketCodec.ofStatic((buf, value) -> {
             buf.writeBoolean(value.editor);
             buf.writeBoolean(value.open);
@@ -54,11 +54,11 @@ final class JourneyUi {
 
     record Chart(UUID token, String vessel, String dock, String selected, List<Node> nodes, List<Edge> edges,
                  List<Supply> supplies, List<VesselReadiness.Condition> condition, List<String> aboard, List<String> ashore,
-                 String notice, boolean canReview, boolean reviewing, boolean canContinue, boolean canLoadDock, boolean loadingDock) {
+                 String notice, boolean canReview, boolean reviewing, boolean canContinue, boolean checkingDock) {
         Chart(UUID token, String vessel, String dock, String selected, List<Node> nodes, List<Edge> edges,
               List<Supply> supplies, List<VesselReadiness.Condition> condition, List<String> aboard, List<String> ashore,
               String notice, boolean canReview, boolean reviewing, boolean canContinue) {
-            this(token, vessel, dock, selected, nodes, edges, supplies, condition, aboard, ashore, notice, canReview, reviewing, canContinue, false, false);
+            this(token, vessel, dock, selected, nodes, edges, supplies, condition, aboard, ashore, notice, canReview, reviewing, canContinue, false);
         }
         Chart(UUID token, String vessel, String dock, String selected, List<Node> nodes, List<Edge> edges,
               List<Supply> supplies, List<VesselReadiness.Condition> condition, List<String> aboard, List<String> ashore,

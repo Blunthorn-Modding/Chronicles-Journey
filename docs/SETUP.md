@@ -101,7 +101,9 @@ The editors save `world/chronicle/journey.json` in schema 12, schema 13 with a c
 
 Use `/chronicle journey inspect <route>` as an operator to check a registered vessel. If there is no registered vessel, append `<region>` in the route's source world. Quote IDs containing a colon. Journey translates the Region by the difference between the two landing Points, rounded down to their block positions. The check covers up to 4,096 cells, requires both footprints already loaded and clear of entities, and refuses blocks in the landing footprint. It reconstructs supported block entity data in memory at the new coordinates, including chests and lecterns. The vessel and cargo stay where they are. [Implementation plan](JOURNEY_IMPLEMENTATION_PLAN.md)
 
-When a selected passage has an unloaded footprint, an eligible crew member aboard with departure authority can choose **Load dock** at the navigation table. Journey temporarily requests up to 48 chunks across that route's footprints. Minecraft can generate terrain in a previously ungenerated chunk. The table updates when the dock is loaded and still checks for blocks, entities, readiness and supplies before review. The load request expires after 30 seconds. Larger footprints can be loaded on the server first. `passage prepare` and recovery of a confirmed passenger passage can likewise request missing chunks. `inspect` only checks the live footprints.
+The navigation table automatically checks the selected passage for eligible crew aboard with departure authority. Journey temporarily requests up to 48 chunks if any of the route's footprints are unloaded. The table updates when the check completes. The crew can then review and confirm departure once the berth, boarding, ship and supply checks pass.
+
+Minecraft can generate terrain in a previously ungenerated chunk. Temporary tickets expire after 30 seconds. Operators can load larger footprints on the server first. `passage prepare` and recovery of a confirmed passenger passage can also request missing chunks. `inspect` checks the live footprints without loading them.
 
 ## Vessel registration and supplies
 
