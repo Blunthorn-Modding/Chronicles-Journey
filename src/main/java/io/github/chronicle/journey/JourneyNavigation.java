@@ -1,6 +1,7 @@
 package io.github.chronicle.journey;
 
 import com.mojang.brigadier.exceptions.CommandSyntaxException;
+import io.github.chronicle.core.areas.AreaBounds;
 import io.github.chronicle.core.areas.AreaSnapshot;
 import io.github.chronicle.core.areas.AreaSnapshotCodec;
 import io.github.chronicle.core.server.Departures;
@@ -65,7 +66,7 @@ final class JourneyNavigation {
             var journal = Journey.requireJournal(server);
             var bounds = journal.inTransit() ? journal.current().landingAfter().bounds()
                     : Journey.registeredDock(server, setup.config()).bounds();
-            if (VesselInspection.loadedWorld(server, bounds) != player.getEntityWorld()
+            if (VesselInspection.worldFor(server, bounds) != player.getEntityWorld()
                     || !VesselInspection.box(bounds).contains(Vec3d.ofCenter(table))
                     || player.getEyePos().squaredDistanceTo(Vec3d.ofCenter(table)) > 36) return false;
             var previous = CHARTS.get(player.networkHandler);
@@ -100,7 +101,19 @@ final class JourneyNavigation {
         try {
             var setup = Journey.requireSetup(server);
             switch (request.action()) {
-                case SELECT -> chart.selected = Journey.knownRoute(server, setup.config(), request.value()).id();
+                case SELECT -> {
+                    chart.selected = Journey.knownRoute(server, setup.config(), request.value()).id();
+                    chart.loadingUntil = 0;
+                }
+                case LOAD_DOCK -> {
+                    if (!request.value().equals(chart.selected)) throw new IllegalStateException("Select the passage again before loading its dock.");
+                    var config = setup.config();
+                    var route = Journey.knownRoute(server, config, chart.selected);
+                    var source = Journey.registeredDock(server, config).sourceFor(route);
+                    requireDockLoadingAuthority(server, player, config, source);
+                    DockChunks.request(server, Journey.passageFootprints(server, config, route, source));
+                    chart.loadingUntil = server.getTicks() + 400;
+                }
                 case REVIEW, CONFIRM -> {
                     if (!request.value().equals(chart.selected)) throw new IllegalStateException("Select this passage again before reviewing it.");
                     var route = Journey.knownRoute(server, setup.config(), chart.selected);
@@ -197,13 +210,19 @@ final class JourneyNavigation {
             var nodes = RouteDiscovery.chartNodes(config, dock.destination(), dock.visited(), routes, executions, opened);
             var route = routes.stream().filter(candidate -> candidate.id().equals(chart.selected)).findFirst().orElseGet(() ->
                     routes.stream().filter(candidate -> candidate.from().equals(dock.destination())).findFirst().orElse(null));
-            chart.selected = route == null ? "" : route.id();
+            String selected = route == null ? "" : route.id();
+            if (!selected.equals(chart.selected)) chart.loadingUntil = 0;
+            chart.selected = selected;
             var preview = evaluated == null ? preview(server, player, setup, dock, route) : evaluated;
             var totals = preview.quote == null ? List.<JourneyUi.Supply>of() : preview.quote.totals().stream()
                     .map(total -> new JourneyUi.Supply(total.item(), total.aboard(), total.cost(), total.remaining(), total.food())).toList();
-            if (notice.isEmpty()) notice = preview.problem.isEmpty() ? "Ready to depart." : preview.problem;
+            boolean loading = preview.canLoad && chart.loadingUntil > server.getTicks();
+            if (!preview.canLoad) chart.loadingUntil = 0;
+            if (notice.isEmpty()) notice = loading ? "Loading the passage footprints…"
+                    : preview.problem.isEmpty() ? "Ready to depart." : preview.problem;
             view = new JourneyUi.Chart(chart.token, config.vessel().name(), dock.destination(), chart.selected, nodes, edges,
-                    totals, preview.condition, preview.aboard, preview.ashore, notice, preview.problem.isEmpty(), chart.review != null);
+                    totals, preview.condition, preview.aboard, preview.ashore, notice, preview.problem.isEmpty(), chart.review != null,
+                    false, preview.canLoad && !loading, loading);
         } catch (IllegalArgumentException | IllegalStateException | IOException failure) {
             chart.review = null;
             view = new JourneyUi.Chart(chart.token, "Navigation table", "", "", List.of(), List.of(), List.of(), List.of(),
@@ -222,6 +241,7 @@ final class JourneyNavigation {
         VesselSupplies.Quote quote = null;
         List<Integer> stores = List.of();
         String problem;
+        boolean canLoad = false;
         var config = setup.config();
         try {
             var roster = CrewBoarding.review(server, dock.bounds());
@@ -247,10 +267,35 @@ final class JourneyNavigation {
             JourneyTransit.emptyFootprint(server, route.danger(), evidence);
             VesselTransfer.validateSupported(server, evidence.source(), evidence.landingBefore(), quote.evidence().landingAfter());
             problem = "";
+        } catch (VesselInspection.UnloadedFootprint unloaded) {
+            problem = unloaded.getMessage();
+            if (route != null) {
+                try {
+                    requireDockLoadingAuthority(server, player, config, dock.sourceFor(route));
+                    canLoad = true;
+                } catch (IllegalArgumentException | IllegalStateException | IOException failure) {
+                    problem = message(failure);
+                }
+            }
         } catch (IllegalArgumentException | IllegalStateException | IOException failure) {
             problem = message(failure);
         }
-        return new Preview(aboard, ashore, condition, manifest, quote, stores, problem);
+        return new Preview(aboard, ashore, condition, manifest, quote, stores, problem, canLoad);
+    }
+
+    private static void requireDockLoadingAuthority(MinecraftServer server, ServerPlayerEntity player, JourneyConfig config,
+                                                    AreaBounds source) throws IOException {
+        VesselTransfer.requirePassengerPilot(server);
+        Journey.requireJournal(server).requireEmpty();
+        var world = VesselInspection.worldFor(server, source);
+        boolean eligible = PlayRuntime.eligiblePlayers(server).contains(player) && !player.hasVehicle() && !player.hasPassengers();
+        if (CrewBoarding.onlinePosition(player.getEntityWorld() == world, VesselInspection.box(source),
+                player.getBoundingBox(), eligible) != CrewBoarding.Position.ABOARD) {
+            throw new IllegalStateException("Board the ship before loading its destination.");
+        }
+        if (!config.crewCanDepart() && !Journey.operator(player.getCommandSource())) {
+            throw new IllegalStateException("An operator aboard must load the destination under this expedition's departure policy.");
+        }
     }
 
     private static String boardingName(MinecraftServer server, CrewBoarding.Entry entry) {
@@ -282,12 +327,13 @@ final class JourneyNavigation {
         Review review;
         JourneyUi.Chart lastView;
         int lastRequest;
+        int loadingUntil;
 
         ChartSession(int tick) { lastRequest = tick; }
     }
 
     private record Preview(List<String> aboard, List<String> ashore, List<VesselReadiness.Condition> condition, PassengerManifest manifest,
-                           VesselSupplies.Quote quote, List<Integer> stores, String problem) {
+                           VesselSupplies.Quote quote, List<Integer> stores, String problem, boolean canLoad) {
         Review proof(Journey.Setup setup, JourneyConfig.Route route) throws IOException {
             var evidence = quote.evidence();
             return new Review(setup.configHash(), route.id(), manifest, quote.totals(), hash(VesselInspection.forReview(evidence.source())),

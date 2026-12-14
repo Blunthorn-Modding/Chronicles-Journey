@@ -17,6 +17,7 @@ Development now lives in this repository. Use disposable maps and loopback fixtu
 | J-05 Campaign rehearsal | Rehearse a prepared archipelago, revisits, a missed clue and a failed expedition. | Verify scenario 12 on the exact Multiworld pin. Run and record the active scenarios, including the configuration exercise for a sailing ship. |
 | J-06 Finite plant resources | Let organizers switch off crop and tree growth across the expedition map and in transit. Use a Journey block tag to define affected plants. | Existing campaigns retain normal growth. Affected plants can be harvested and stay at their current age through natural ticks, bone meal and bees. Unrelated dimensions retain normal growth. |
 | J-07 Travel Events | Use Chronicle Events to react to a completed crossing or arrival, including the authored finale. | A saved passage publishes each applicable source once. Transit stops and refused crossings leave the arrival trigger pending or absent. A restart can finish the same passage without replaying its Event. |
+| J-08 Dock availability | Bundle the transit dimension and temporarily load the selected passage footprints from the navigation table or during recovery. | An unloaded island can be reviewed and reached with no permanent dock tickets. A recovered passage can load its landing after restart. Occupied footprints still block travel. |
 
 Dependency research and disposable fixture preparation can run independently. Coordinate schema, save ordering, reservation policy and public data rules before implementing code that relies on them.
 
@@ -159,5 +160,7 @@ A passenger fixture carried an unopened managed chart in the registered supply c
 ## Verification commands
 
 The dev.36 Multiworld rehearsal enabled the required return through Game setup, then rejected deletion of its only clue-free route home. The island and route Events stayed pending through a pirate stop and restart, then fired once when the ship reached the dock. Reaching the final destination left the return goal open. The saved return crossing completed the goal and Chronicle session 1 stayed active throughout.
+
+The dev.37 Multiworld fixture omitted the earlier transit datapack. A non-operator loaded a previously unavailable island through the navigation table. A block in the loaded berth prevented review until it was cleared. The crew entered the bundled transit world, restarted during the raid, and recovered the crossing after Journey temporarily loaded the destination again. The island remained free of permanent chunk tickets, and arrival preserved the first fuel debit.
 
 Stage the pinned Core artifact and run `powershell -NoProfile -ExecutionPolicy Bypass -File ./dev.ps1 -Task build -Offline` from the Journey checkout. Run `python scripts/verify_source_tracking.py` to verify the checkout inventory. For native transfer checks, use the workspace's disposable fixtures with the matching Core and Journey jars. Check stale Points, occupied and unloaded landings, a stale departure quote, physical repair, a paid round trip and restart recovery. Inspect actual UI frames and private client projections in J-04.

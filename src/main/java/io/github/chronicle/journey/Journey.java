@@ -29,6 +29,9 @@ import java.util.stream.Collectors;
 import net.fabricmc.api.ModInitializer;
 import net.fabricmc.fabric.api.command.v2.CommandRegistrationCallback;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
+import net.fabricmc.fabric.api.resource.ResourceManagerHelper;
+import net.fabricmc.fabric.api.resource.ResourcePackActivationType;
+import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.block.AbstractBlock;
 import net.minecraft.block.Block;
 import net.minecraft.command.CommandSource;
@@ -68,6 +71,10 @@ public final class Journey implements ModInitializer {
         JourneyUi.register();
         PirateCannon.register();
         if (PackagedScenarios.selected().filter(SCENARIO::equals).isEmpty()) return;
+        if (!ResourceManagerHelper.registerBuiltinResourcePack(Identifier.of("chronicle_journey", "transit"),
+                FabricLoader.getInstance().getModContainer("chronicle_journey").orElseThrow(), ResourcePackActivationType.ALWAYS_ENABLED)) {
+            throw new IllegalStateException("The bundled Journey transit datapack is missing.");
+        }
         PirateTemplates.register();
         JourneyNavigation.register();
         JourneyTravelEvents.register();
@@ -78,6 +85,7 @@ public final class Journey implements ModInitializer {
             JOURNALS.remove(server);
             CLUE_PROGRESS.remove(server);
             ADMISSION_HOLDS.remove(server);
+            DockChunks.close(server);
             JourneyTransit.clear(server);
             StormDebris.clear(server);
             PirateRaid.clear(server);
@@ -191,6 +199,7 @@ public final class Journey implements ModInitializer {
             PassengerManifest passengers = null;
             if (action == Capture.PASSAGE) {
                 VesselTransfer.requirePassengerPilot(server);
+                DockChunks.await(server, passageFootprints(server, config, selectedRoute, bounds));
                 roster = CrewBoarding.review(server, bounds);
                 passengers = CrewBoarding.manifest(server, bounds, roster);
                 passengers.requireBoardingPolicy(config.allowAshore());
@@ -270,6 +279,18 @@ public final class Journey implements ModInitializer {
         if (config.vessel() != null) VesselSites.validate(sites, config, bounds);
         return VesselInspection.inspect(server, config, sites, route, bounds,
                 passengers == null ? Set.of() : passengers.travelerIds());
+    }
+
+    static List<AreaBounds> passageFootprints(MinecraftServer server, JourneyConfig config, JourneyConfig.Route route, AreaBounds source) {
+        var sites = VesselSites.sites(server);
+        if (config.vessel() != null) VesselSites.validate(sites, config, source);
+        var landing = VesselInspection.targetBounds(config, sites, route, source);
+        VesselTransfer.requireUnbound(server, source, landing);
+        var transit = JourneyTransit.footprint(source, landing, route.danger());
+        if (transit == null) return List.of(source, landing);
+        VesselTransfer.requireUnbound(server, source, transit);
+        if (route.danger().level() == RouteDanger.Level.PIRATES) return List.of(source, landing, transit, JourneyTransit.PIRATE_BERTH);
+        return List.of(source, landing, transit);
     }
 
     private static int verify(ServerCommandSource source, UUID id) {

@@ -16,6 +16,7 @@ import io.github.chronicle.core.server.MapSiteAssignments;
 import io.github.chronicle.core.server.RuntimeHolds;
 import io.github.chronicle.core.server.SessionBuilding;
 import java.io.IOException;
+import java.util.List;
 import java.nio.file.Files;
 import java.util.Set;
 import java.util.UUID;
@@ -173,6 +174,11 @@ final class VesselTransfer {
         var before = draft.landingBefore();
         var after = draft.landingAfter();
         requireUnbound(server, source.bounds(), before.bounds());
+        if (manifest != null) {
+            var footprints = draft.transit() != null && draft.incident() == RouteDanger.Incident.PIRATE_RAID
+                    ? List.of(source.bounds(), before.bounds(), JourneyTransit.PIRATE_BERTH) : List.of(source.bounds(), before.bounds());
+            DockChunks.await(server, footprints);
+        }
         boolean placing = draft.stage() == TransferJournal.Stage.PLACING;
         boolean arriving = draft.stage() == TransferJournal.Stage.ARRIVING;
         Set<UUID> travelers = manifest == null ? Set.of() : manifest.travelerIds();

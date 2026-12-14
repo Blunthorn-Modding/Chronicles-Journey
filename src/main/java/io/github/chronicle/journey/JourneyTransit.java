@@ -7,6 +7,7 @@ import io.github.chronicle.core.authoring.BlockPosition;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.IdentityHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ThreadLocalRandom;
 import net.minecraft.server.MinecraftServer;
@@ -16,6 +17,7 @@ import net.minecraft.text.Text;
 final class JourneyTransit {
     static final String WORLD = "journey:transit";
     private static final BlockPosition ANCHOR = new BlockPosition(0, 120, 0);
+    static final AreaBounds PIRATE_BERTH = new AreaBounds("journey_transit", WORLD, 1, ANCHOR, new BlockPosition(63, 120, 63));
     private static final Map<MinecraftServer, String> BLOCKERS = new IdentityHashMap<>();
 
     private JourneyTransit() {}
@@ -27,14 +29,20 @@ final class JourneyTransit {
     }
 
     static AreaSnapshot emptyFootprint(MinecraftServer server, RouteDanger danger, VesselInspection.Result evidence) {
-        if (danger == null || danger.chance() == 0) return null;
         var source = evidence.source().bounds();
-        if (WORLD.equals(source.dimension()) || WORLD.equals(evidence.landingAfter().bounds().dimension())) {
+        var transit = footprint(source, evidence.landingAfter().bounds(), danger);
+        if (transit == null) return null;
+        VesselTransfer.requireUnbound(server, source, transit);
+        if (danger.level() == RouteDanger.Level.PIRATES) VesselInspection.loadedWorld(server, PIRATE_BERTH);
+        return VesselInspection.emptyLanding(server, transit);
+    }
+
+    static AreaBounds footprint(AreaBounds source, AreaBounds destination, RouteDanger danger) {
+        if (danger == null || danger.chance() == 0) return null;
+        if (WORLD.equals(source.dimension()) || WORLD.equals(destination.dimension())) {
             throw new IllegalStateException("Use campaign docks outside the dedicated Journey transit world.");
         }
-        var transit = placedAt(source, WORLD, ANCHOR);
-        VesselTransfer.requireUnbound(server, source, transit);
-        return VesselInspection.emptyLanding(server, transit);
+        return placedAt(source, WORLD, ANCHOR);
     }
 
     static VesselInspection.Result plan(MinecraftServer server, RouteDanger danger, VesselInspection.Result paid) {
@@ -78,7 +86,7 @@ final class JourneyTransit {
         if (!passage.transit().canDepartAt(clock)) throw new IllegalStateException(status(server, passage, true));
         StormDebris.clear(server);
         var origin = passage.landingAfter().bounds();
-        var world = VesselInspection.loadedWorld(server, origin);
+        var world = VesselInspection.worldFor(server, origin);
         var original = passage.passengers();
         var travelers = new ArrayList<PassengerManifest.Traveler>();
         for (var traveler : original.travelers()) {
@@ -94,6 +102,7 @@ final class JourneyTransit {
         }
         var manifest = new PassengerManifest(travelers, original.ashore());
         manifest.validateBounds(origin);
+        DockChunks.await(server, List.of(origin, passage.transit().destination()));
         var evidence = VesselInspection.inspect(server, origin, passage.transit().destination(), manifest.travelerIds());
         VesselTransfer.validateSupported(server, evidence.source(), evidence.landingBefore(), evidence.landingAfter());
         server.getPlayerManager().saveAllPlayerData();

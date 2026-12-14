@@ -32,6 +32,7 @@ final class JourneyChartScreen extends Screen {
     private boolean pending;
     private boolean timedOut;
     private int pendingTicks = -1;
+    private int loadingTicks;
     private int detailPage;
     private boolean boardingFocus;
 
@@ -107,12 +108,15 @@ final class JourneyChartScreen extends Screen {
         if (state.reviewing()) {
             button("Back", left + 10, actionY, 62, () -> send(JourneyUi.Action.BACK, ""));
         }
-        String label = state.canContinue() ? "Continue voyage" : state.reviewing() ? "Confirm departure" : "Review departure";
+        String label = state.canContinue() ? "Continue voyage" : state.reviewing() ? "Confirm departure"
+                : state.loadingDock() ? "Loading dock…" : state.canLoadDock() ? "Load dock" : "Review departure";
         if (state.reviewing() && !state.ashore().isEmpty()) label += " - Leave " + state.ashore().size() + " ashore";
         ButtonWidget review = button(label, left + (state.reviewing() ? 77 : 10), actionY,
                 detailWidth - (state.reviewing() ? 87 : 20), () -> send(state.canContinue() ? JourneyUi.Action.CONTINUE
-                        : state.reviewing() ? JourneyUi.Action.CONFIRM : JourneyUi.Action.REVIEW, state.selected()));
-        review.active = (state.canReview() || state.canContinue()) && !pending && state.selected() != null && !state.selected().isBlank();
+                        : state.reviewing() ? JourneyUi.Action.CONFIRM : state.canLoadDock() ? JourneyUi.Action.LOAD_DOCK : JourneyUi.Action.REVIEW,
+                        state.selected()));
+        review.active = (state.canReview() || state.canContinue() || state.canLoadDock()) && !pending
+                && state.selected() != null && !state.selected().isBlank();
 
         int pages = pageCount(detailHeight);
         if (pages > 1) {
@@ -159,6 +163,11 @@ final class JourneyChartScreen extends Screen {
             pendingTicks = -1;
             timedOut = true;
             clearAndInit();
+        }
+        if (!state.loadingDock()) loadingTicks = 0;
+        else if (!pending && ++loadingTicks >= 20) {
+            loadingTicks = 0;
+            send(JourneyUi.Action.REFRESH, "");
         }
         if (client != null && client.player == null) close();
     }

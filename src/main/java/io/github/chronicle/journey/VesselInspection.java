@@ -50,13 +50,16 @@ final class VesselInspection {
     static Result inspect(MinecraftServer server, JourneyConfig config, Map<String, AuthoringSite> sites,
                           JourneyConfig.Route route, AreaBounds source, Set<UUID> travelers) {
         if (!server.isOnThread()) throw new IllegalStateException("Vessel inspection requires the server thread.");
+        return inspect(server, source, targetBounds(config, sites, route, source), travelers);
+    }
+
+    static AreaBounds targetBounds(JourneyConfig config, Map<String, AuthoringSite> sites, JourneyConfig.Route route, AreaBounds source) {
         var from = config.destinations().get(route.from());
         var to = config.destinations().get(route.to());
         if (!source.dimension().equals(from.dimension())) {
             throw new IllegalArgumentException("Choose a vessel Region in the route's source world.");
         }
-        AreaBounds target = translate(source, point(from, sites), point(to, sites));
-        return inspect(server, source, target, travelers);
+        return translate(source, point(from, sites), point(to, sites));
     }
 
     static Result inspect(MinecraftServer server, AreaBounds source, AreaBounds target, Set<UUID> travelers) {
@@ -251,6 +254,18 @@ final class VesselInspection {
     }
 
     static ServerWorld loadedWorld(MinecraftServer server, AreaBounds bounds) {
+        ServerWorld world = worldFor(server, bounds);
+        for (int x = bounds.min().x() >> 4; x <= bounds.max().x() >> 4; x++) {
+            for (int z = bounds.min().z() >> 4; z <= bounds.max().z() >> 4; z++) {
+                if (!world.getChunkManager().isChunkLoaded(x, z)) {
+                    throw new UnloadedFootprint("Footprint chunk is unloaded in " + bounds.dimension() + " at " + x + ", " + z + ".");
+                }
+            }
+        }
+        return world;
+    }
+
+    static ServerWorld worldFor(MinecraftServer server, AreaBounds bounds) {
         ServerWorld world = server.getWorld(RegistryKey.of(RegistryKeys.WORLD, Identifier.of(bounds.dimension())));
         if (world == null) throw new IllegalStateException("World unavailable: " + bounds.dimension());
         BlockPos min = position(bounds.min());
@@ -259,14 +274,11 @@ final class VesselInspection {
                 || !world.getWorldBorder().contains(min) || !world.getWorldBorder().contains(max)) {
             throw new IllegalArgumentException("Footprint is outside the build limits or border of " + bounds.dimension() + ".");
         }
-        for (int x = min.getX() >> 4; x <= max.getX() >> 4; x++) {
-            for (int z = min.getZ() >> 4; z <= max.getZ() >> 4; z++) {
-                if (!world.getChunkManager().isChunkLoaded(x, z)) {
-                    throw new IllegalStateException("Footprint chunk is unloaded in " + bounds.dimension() + " at " + x + ", " + z + ".");
-                }
-            }
-        }
         return world;
+    }
+
+    static final class UnloadedFootprint extends IllegalStateException {
+        UnloadedFootprint(String message) { super(message); }
     }
 
     static AreaCell captureCell(MinecraftServer server, ServerWorld world, AreaBounds bounds,
