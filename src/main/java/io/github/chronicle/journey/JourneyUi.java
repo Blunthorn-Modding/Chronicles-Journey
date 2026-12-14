@@ -13,32 +13,44 @@ import net.minecraft.util.Identifier;
 final class JourneyUi {
     private static final Gson JSON = new Gson();
     private static final int MAX_VIEW = 768 * 1024;
+    private static final int MAX_ROUTE_CHECK = 4096;
 
     private JourneyUi() {}
 
     static void register() {
         PayloadTypeRegistry.playC2S().register(Request.ID, Request.CODEC);
         PayloadTypeRegistry.playS2C().register(View.ID, View.CODEC);
+        PayloadTypeRegistry.playS2C().register(RouteCheckView.ID, RouteCheckView.CODEC);
     }
 
-    enum Action { SELECT, REFRESH, REVIEW, CONFIRM, BACK, SAVE, CONTINUE, BIND_LOOT, CLEAR_LOOT, CLOSE_EDITOR }
+    enum Action {
+        SELECT, REFRESH, REVIEW, CONFIRM, BACK, SAVE, CONTINUE, BIND_LOOT, CLEAR_LOOT, CLOSE_EDITOR, CHECK_ROUTE;
+
+        int maxValue() {
+            return switch (this) {
+                case SAVE -> JourneyConfig.MAX_BYTES;
+                case CHECK_ROUTE -> MAX_ROUTE_CHECK;
+                default -> 256;
+            };
+        }
+    }
 
     record Request(Action action, UUID token, String value) implements CustomPayload {
-        static final Id<Request> ID = new Id<>(Identifier.of("chronicle_journey", "ui_request_v14"));
+        static final Id<Request> ID = new Id<>(Identifier.of("chronicle_journey", "ui_request_v15"));
         static final PacketCodec<RegistryByteBuf, Request> CODEC = PacketCodec.ofStatic((buf, value) -> {
             buf.writeEnumConstant(value.action);
             buf.writeUuid(value.token);
-            buf.writeString(value.value, value.action == Action.SAVE ? JourneyConfig.MAX_BYTES : 256);
+            buf.writeString(value.value, value.action.maxValue());
         }, buf -> {
             Action action = buf.readEnumConstant(Action.class);
-            return new Request(action, buf.readUuid(), buf.readString(action == Action.SAVE ? JourneyConfig.MAX_BYTES : 256));
+            return new Request(action, buf.readUuid(), buf.readString(action.maxValue()));
         });
 
         @Override public Id<Request> getId() { return ID; }
     }
 
     record View(boolean editor, boolean open, String data) implements CustomPayload {
-        static final Id<View> ID = new Id<>(Identifier.of("chronicle_journey", "ui_view_v14"));
+        static final Id<View> ID = new Id<>(Identifier.of("chronicle_journey", "ui_view_v15"));
         static final PacketCodec<RegistryByteBuf, View> CODEC = PacketCodec.ofStatic((buf, value) -> {
             buf.writeBoolean(value.editor);
             buf.writeBoolean(value.open);
@@ -50,6 +62,29 @@ final class JourneyUi {
         Chart chart() { return JSON.fromJson(data, Chart.class); }
         Editor editorState() { return JSON.fromJson(data, Editor.class); }
         @Override public Id<View> getId() { return ID; }
+    }
+
+    record RouteEndpoint(String id, String label, String dimension, String point, long revision) {}
+
+    record RouteCheck(RouteEndpoint from, RouteEndpoint to, RouteDanger.Level danger) {}
+
+    record RouteCheckRequest(UUID id, RouteCheck check) {
+        String encode() { return JSON.toJson(this); }
+        static RouteCheckRequest decode(String value) { return JSON.fromJson(value, RouteCheckRequest.class); }
+    }
+
+    enum RouteCheckStatus { WAITING, PASSED, BLOCKED }
+
+    record RouteCheckView(UUID token, UUID id, RouteCheckStatus status, String message) implements CustomPayload {
+        static final Id<RouteCheckView> ID = new Id<>(Identifier.of("chronicle_journey", "route_check_v1"));
+        static final PacketCodec<RegistryByteBuf, RouteCheckView> CODEC = PacketCodec.ofStatic((buf, value) -> {
+            buf.writeUuid(value.token);
+            buf.writeUuid(value.id);
+            buf.writeEnumConstant(value.status);
+            buf.writeString(value.message, 350);
+        }, buf -> new RouteCheckView(buf.readUuid(), buf.readUuid(), buf.readEnumConstant(RouteCheckStatus.class), buf.readString(350)));
+
+        @Override public Id<RouteCheckView> getId() { return ID; }
     }
 
     record Chart(UUID token, String vessel, String dock, String selected, List<Node> nodes, List<Edge> edges,

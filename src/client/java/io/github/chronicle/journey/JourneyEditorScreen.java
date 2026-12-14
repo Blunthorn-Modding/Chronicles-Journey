@@ -7,9 +7,11 @@ import io.github.chronicle.core.client.CoreMenuScreen;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.UUID;
 import java.util.function.Consumer;
 import java.util.function.IntConsumer;
 import java.util.function.IntFunction;
@@ -30,6 +32,7 @@ import net.minecraft.util.Identifier;
 final class JourneyEditorScreen extends Screen implements CompanionSetupScreen {
     private static final int MAP_X = 1000;
     private static final int MAP_Y = 1000;
+    private static final int ROUTE_CHECK_TICKS = 400;
     private final Screen parent;
     private JourneyUi.Editor state;
     private Draft draft;
@@ -49,6 +52,11 @@ final class JourneyEditorScreen extends Screen implements CompanionSetupScreen {
     private static final int FORM_WIDTH = 860;
     private final List<FieldLabel> fieldLabels = new ArrayList<>();
     private final List<ScrollArea> scrollAreas = new ArrayList<>();
+    private final LinkedHashSet<JourneyUi.RouteCheck> routeCheckQueue = new LinkedHashSet<>();
+    private final Map<JourneyUi.RouteCheck, JourneyUi.RouteCheckView> routeCheckResults = new LinkedHashMap<>();
+    private JourneyUi.RouteCheckRequest activeRouteCheck;
+    private int routeCheckTicks;
+    private RouteCheckArea routeCheckArea;
 
     JourneyEditorScreen(Screen parent, JourneyUi.Editor state) {
         super(Text.literal(state.section().label));
@@ -77,6 +85,7 @@ final class JourneyEditorScreen extends Screen implements CompanionSetupScreen {
     @Override protected void init() {
         fieldLabels.clear();
         scrollAreas.clear();
+        routeCheckArea = null;
         if (page == Page.CLUES) {
             var books = new LinkedHashMap<String, JourneyUi.LoreBook>();
             state.books().forEach(book -> books.put(book.id(), book));
@@ -272,6 +281,7 @@ final class JourneyEditorScreen extends Screen implements CompanionSetupScreen {
                 selectRoute(draft.routes.size() - 1);
                 routePane = RoutePane.ROUTE;
                 sidebarOffset = route;
+                queueRouteCheck(selectedRoute());
             }
             case CLUES -> {
                 var choices = clueBooks.stream().map(book -> new PickerChoice<>(book, bookLabel(book), book.id())).toList();
@@ -570,15 +580,24 @@ final class JourneyEditorScreen extends Screen implements CompanionSetupScreen {
                 int half = (width - 4) / 2;
                 input(x, body, half, "Route ID", value.id, v -> value.id = v);
                 input(x + half + 4, body, width - half - 4, "Distance", Integer.toString(value.distance), v -> value.distance = bounded(v, 1, 1000, value.distance));
-                button("From: " + islandLabel(value.from), x, body + 27, half, () -> { value.from = nextIsland(value.from, value.to); clearAndInit(); });
-                button("To: " + islandLabel(value.to), x + half + 4, body + 27, width - half - 4, () -> { value.to = nextIsland(value.to, value.from); clearAndInit(); });
+                button("From: " + islandLabel(value.from), x, body + 27, half, () -> {
+                    value.from = nextIsland(value.from, value.to);
+                    queueRouteCheck(value);
+                    clearAndInit();
+                });
+                button("To: " + islandLabel(value.to), x + half + 4, body + 27, width - half - 4, () -> {
+                    value.to = nextIsland(value.to, value.from);
+                    queueRouteCheck(value);
+                    clearAndInit();
+                });
                 routeDanger(value, x, body + 49, half, width - half - 4);
-                boolean pirates = value.danger != null && value.danger.level() == RouteDanger.Level.PIRATES;
-                button("Delete route", x + (pirates ? 0 : half + 4), body + (pirates ? 98 : 75), pirates ? half : width - half - 4, () -> {
+                button("Check route", x, body + 98, half, () -> queueRouteCheck(value));
+                button("Delete route", x + half + 4, body + 98, width - half - 4, () -> {
                     draft.routes.remove(route);
                     selectRoute(clamp(route, draft.routes.size()));
                     clearAndInit();
                 });
+                routeCheckArea = new RouteCheckArea(value, x, body + 122, width);
             }
             case COSTS -> {
                 costList(value, x, body, listWidth, listHeight);
@@ -588,6 +607,47 @@ final class JourneyEditorScreen extends Screen implements CompanionSetupScreen {
                 discoveryList(value, x, body, listWidth, listHeight);
                 discoveryDetails(value, right, body, rightWidth);
             }
+        }
+    }
+
+    private JourneyUi.RouteCheck routeCheck(Route value) {
+        var danger = value.danger == null || value.danger.chance() == 0 ? null : value.danger.level();
+        return new JourneyUi.RouteCheck(routeEndpoint(value.from), routeEndpoint(value.to), danger);
+    }
+
+    private JourneyUi.RouteEndpoint routeEndpoint(String id) {
+        return draft.destinations.stream().filter(island -> island.id.equals(id)).findFirst()
+                .map(island -> new JourneyUi.RouteEndpoint(id, island.label.trim(), island.dimension.trim(), island.point, island.pointRevision))
+                .orElse(null);
+    }
+
+    private void queueRouteCheck(Route route) {
+        var check = routeCheck(route);
+        routeCheckResults.remove(check);
+        if (activeRouteCheck == null || !activeRouteCheck.check().equals(check)) routeCheckQueue.add(check);
+    }
+
+    void updateRouteCheck(JourneyUi.RouteCheckView view) {
+        if (activeRouteCheck == null || !view.id().equals(activeRouteCheck.id())
+                || view.status() == JourneyUi.RouteCheckStatus.WAITING) return;
+        routeCheckResults.put(activeRouteCheck.check(), view);
+        activeRouteCheck = null;
+    }
+
+    private void tickRouteChecks() {
+        if (!editable() || pending) return;
+        if (activeRouteCheck == null) {
+            if (routeCheckQueue.isEmpty()) return;
+            var check = routeCheckQueue.removeFirst();
+            if (draft.routes.stream().map(this::routeCheck).noneMatch(check::equals)) return;
+            activeRouteCheck = new JourneyUi.RouteCheckRequest(UUID.randomUUID(), check);
+            routeCheckTicks = 0;
+        }
+        if (routeCheckTicks >= ROUTE_CHECK_TICKS) {
+            updateRouteCheck(new JourneyUi.RouteCheckView(state.token(), activeRouteCheck.id(),
+                    JourneyUi.RouteCheckStatus.BLOCKED, "The route check timed out. Use Check route to retry."));
+        } else if (routeCheckTicks++ % 20 == 0) {
+            JourneyClient.send(JourneyUi.Action.CHECK_ROUTE, state.token(), activeRouteCheck.encode());
         }
     }
 
@@ -904,6 +964,8 @@ final class JourneyEditorScreen extends Screen implements CompanionSetupScreen {
             island.point = site.id();
             island.dimension = site.dimension();
             island.pointRevision = site.revision();
+            draft.routes.stream().filter(path -> path.from.equals(island.id) || path.to.equals(island.id))
+                    .forEach(this::queueRouteCheck);
         });
     }
 
@@ -1198,8 +1260,26 @@ final class JourneyEditorScreen extends Screen implements CompanionSetupScreen {
         }
         String text = !notice.isBlank() ? notice : !state.editable() ? "Enable Chronicle editing to save." : "";
         if (!text.isBlank()) context.drawTextWithShadow(textRenderer, Text.literal(textRenderer.trimToWidth(text, Math.max(1, panel - 165))), left + 160, top + 5, 0xFFFFCC66);
+        if (routeCheckArea != null) renderRouteCheck(context, routeCheckArea);
         super.render(context, mouseX, mouseY, delta);
     }
+
+    private void renderRouteCheck(DrawContext context, RouteCheckArea area) {
+        var check = routeCheck(area.route());
+        var result = routeCheckResults.get(check);
+        String text = result != null ? result.message() : routeCheckQueue.contains(check)
+                || (activeRouteCheck != null && activeRouteCheck.check().equals(check)) ? "Checking the route…" : "";
+        if (text.isEmpty()) return;
+        int color = result == null ? 0xFFBDCBC5 : result.status() == JourneyUi.RouteCheckStatus.PASSED ? 0xFFA9D8BD : 0xFFFFAD98;
+        int y = area.y();
+        for (var line : textRenderer.wrapLines(Text.literal(text), area.width())) {
+            if (y + 9 > footerY()) break;
+            context.drawTextWithShadow(textRenderer, line, area.x(), y, color);
+            y += 11;
+        }
+    }
+
+    private record RouteCheckArea(Route route, int x, int y, int width) {}
 
     private void drawMap(DrawContext context, int x, int y, int width, int height) {
         context.fill(x, y, x + width, y + height, 0xFF173238);
@@ -1209,7 +1289,14 @@ final class JourneyEditorScreen extends Screen implements CompanionSetupScreen {
     }
     private static void line(DrawContext context, int x0, int y0, int x1, int y1, int color) { int dx=Math.abs(x1-x0),sx=x0<x1?1:-1,dy=-Math.abs(y1-y0),sy=y0<y1?1:-1,error=dx+dy; while(true){context.fill(x0,y0,x0+1,y0+1,color);if(x0==x1&&y0==y1)return;int twice=2*error;if(twice>=dy){error+=dy;x0+=sx;}if(twice<=dx){error+=dx;y0+=sy;}} }
     @Override public boolean shouldPause() { return false; }
-    @Override public void tick() { if (pending && ++pendingTicks > 200) { pending=false; notice="The server did not answer. Reopen the editor before retrying."; clearAndInit(); } }
+    @Override public void tick() {
+        if (pending && ++pendingTicks > 200) {
+            pending = false;
+            notice = "The server did not answer. Reopen the editor before retrying.";
+            clearAndInit();
+        }
+        tickRouteChecks();
+    }
     @Override public CoreMenuScreen parentMenu() {
         return parent instanceof CoreMenuScreen menu ? menu : null;
     }

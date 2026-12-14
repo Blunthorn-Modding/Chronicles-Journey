@@ -11,7 +11,8 @@ Create each landing Point in Chronicle's Locations editor. Use **Regions** to ma
 1. In **Islands**, add or select an island in the left list. Give it a name and choose its Core landing Point. Click the chart or enter its X and Y coordinates to place its marker.
 2. In **Routes**, add or select a route by its destination in the left list. Set its origin, destination and distance under **Route**. Add a separate route for the return. In **Costs**, use **Add cost** to choose Fuel, Food or Other item, then select existing costs on the left and edit them on the right. A route with no costs is free. For an island discovery, use **Clues**.
 3. Open **Game setup → Ship**, register the ship and choose its initial dock and hull Region. In Core's Locations editor, mark each supply chest or barrel with a **Block** site, then choose it with **Add supply chest**. **Add respawn Point** is directly below it. For an engine, mark the whole assembly with a Core Region and select it for a component in the **Components** tab. Saving captures the blocks in that Region.
-4. In **Game setup → Journey rules**, configure boarding, departure confirmation, ship respawns and resource growth. Save each editor to apply its settings.
+4. Back in **Journey expedition → Routes**, use **Check route** on crossings you want to test against the registered ship. Clear any obstructions it reports and check again.
+5. In **Game setup → Journey rules**, configure boarding, departure confirmation, ship respawns and resource growth. Save each editor to apply its settings.
 
 ### Finite crops and trees
 
@@ -101,7 +102,9 @@ The editors save `world/chronicle/journey.json` in schema 12, schema 13 with a c
 
 Use `/chronicle journey inspect <route>` as an operator to check a registered vessel. If there is no registered vessel, append `<region>` in the route's source world. Quote IDs containing a colon. Journey translates the Region by the difference between the two landing Points, rounded down to their block positions. The check covers up to 4,096 cells, requires both footprints already loaded and clear of entities, and refuses blocks in the landing footprint. It reconstructs supported block entity data in memory at the new coordinates, including chests and lecterns. The vessel and cargo stay where they are. [Implementation plan](JOURNEY_IMPLEMENTATION_PLAN.md)
 
-The navigation table automatically checks the selected passage for eligible crew aboard with departure authority. Journey temporarily requests up to 48 chunks if any of the route's footprints are unloaded. The table updates when the check completes. The crew can then review and confirm departure once the berth, boarding, ship and supply checks pass.
+Use **Game setup → Journey expedition → Routes → Check route** to survey a crossing before play. The editor also checks newly added routes and routes whose endpoints or landing Points change. It uses the live registered ship and can survey two future berths while the ship stays at its current dock. Both Points must exist in Core. The check uses your draft endpoints and reports obstructions, invalid Points, overlapping berths and ship fit. It also checks the transit berth for routes with an encounter. You can fix the berth and rerun the check. Checking leaves the draft unsaved and uses no supplies.
+
+The navigation table rechecks live conditions during play for eligible crew aboard with departure authority. Journey temporarily requests up to 48 chunks if any of the route's footprints are unloaded. The table updates when the check completes. The crew can then review and confirm departure once the berth, boarding, ship and supply checks pass.
 
 Minecraft can generate terrain in a previously ungenerated chunk. Temporary tickets expire after 30 seconds. Operators can load larger footprints on the server first. `passage prepare` and recovery of a confirmed passenger passage can also request missing chunks. `inspect` checks the live footprints without loading them.
 

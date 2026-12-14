@@ -24,6 +24,7 @@ import net.minecraft.server.network.ServerPlayerEntity;
 /** Organizer-only setup using Core authoring sites and a revision-checked campaign file. */
 final class JourneyExpeditionEditor {
     private static final Map<ServerPlayNetworkHandler, JourneyUi.Editor> EDITORS = new HashMap<>();
+    private static final Map<ServerPlayNetworkHandler, Integer> LAST_ROUTE_CHECK = new HashMap<>();
 
     private JourneyExpeditionEditor() {}
 
@@ -53,6 +54,7 @@ final class JourneyExpeditionEditor {
 
     static void close(ServerPlayNetworkHandler handler) {
         EDITORS.remove(handler);
+        LAST_ROUTE_CHECK.remove(handler);
     }
 
     static boolean request(MinecraftServer server, ServerPlayerEntity player, JourneyUi.Request request) {
@@ -65,9 +67,13 @@ final class JourneyExpeditionEditor {
         var source = player.getCommandSource();
         var denied = GameSetupTools.guardReason(source, GameSetupTools.Guard.EDIT);
         if (denied != null) {
-            EDITORS.remove(player.networkHandler);
+            close(player.networkHandler);
             ServerPlayNetworking.send(player, JourneyUi.View.editor(new JourneyUi.Editor(state.token(), "", "", List.of(), denied, false,
                     List.of(), List.of(), state.section(), null), false));
+            return true;
+        }
+        if (request.action() == JourneyUi.Action.CHECK_ROUTE) {
+            if (state.section() == JourneyUi.Section.EXPEDITION) checkRoute(server, player, state, request.value());
             return true;
         }
         JourneyUi.Editor view;
@@ -96,6 +102,36 @@ final class JourneyExpeditionEditor {
         }
         ServerPlayNetworking.send(player, JourneyUi.View.editor(view, false));
         return true;
+    }
+
+    private static void checkRoute(MinecraftServer server, ServerPlayerEntity player, JourneyUi.Editor state, String value) {
+        int now = server.getTicks();
+        var handler = player.networkHandler;
+        Integer previous = LAST_ROUTE_CHECK.get(handler);
+        if (previous != null && now - previous < 10) return;
+        LAST_ROUTE_CHECK.put(handler, now);
+        JourneyUi.RouteCheckRequest request;
+        try {
+            request = JourneyUi.RouteCheckRequest.decode(value);
+        } catch (com.google.gson.JsonParseException invalid) {
+            return;
+        }
+        if (request == null || request.id() == null || request.check() == null) return;
+        JourneyUi.RouteCheckStatus status;
+        String message;
+        try {
+            var setup = Journey.editorSetup(server);
+            if (!state.revision().equals(setup.configHash())) {
+                throw new IllegalStateException("Another editor saved the expedition. Reopen to check against that version.");
+            }
+            boolean ready = JourneyRouteCheck.ready(server, setup.config(), request.check());
+            status = ready ? JourneyUi.RouteCheckStatus.PASSED : JourneyUi.RouteCheckStatus.WAITING;
+            message = ready ? "Both berths fit the registered ship." : "Checking the route…";
+        } catch (IllegalArgumentException | IllegalStateException | IOException failure) {
+            status = JourneyUi.RouteCheckStatus.BLOCKED;
+            message = JourneyNavigation.message(failure);
+        }
+        ServerPlayNetworking.send(player, new JourneyUi.RouteCheckView(state.token(), request.id(), status, message));
     }
 
     private static JourneyUi.Editor save(MinecraftServer server, JourneyUi.Editor state, Journey.Setup setup, String value) throws IOException {

@@ -13,6 +13,9 @@ public final class JourneyClient implements ClientModInitializer {
         ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> token = null);
         ClientPlayNetworking.registerGlobalReceiver(JourneyUi.View.ID,
                 (view, context) -> context.client().execute(() -> receive(context.client(), view)));
+        ClientPlayNetworking.registerGlobalReceiver(JourneyUi.RouteCheckView.ID, (view, context) -> context.client().execute(() -> {
+            if (view.token().equals(token) && context.client().currentScreen instanceof JourneyEditorScreen screen) screen.updateRouteCheck(view);
+        }));
     }
 
     private void receive(MinecraftClient client, JourneyUi.View view) {

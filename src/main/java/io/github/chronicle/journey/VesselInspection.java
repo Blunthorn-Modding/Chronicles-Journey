@@ -237,7 +237,7 @@ final class VesselInspection {
         return target;
     }
 
-    private static AuthoringSite.Location point(JourneyConfig.Destination destination, Map<String, AuthoringSite> sites) {
+    static AuthoringSite.Location point(JourneyConfig.Destination destination, Map<String, AuthoringSite> sites) {
         if (sites.get(destination.landingPoint()) instanceof AuthoringSite.Location point
                 && point.revision() == destination.pointRevision() && point.dimension().equals(destination.dimension())) {
             return point;
