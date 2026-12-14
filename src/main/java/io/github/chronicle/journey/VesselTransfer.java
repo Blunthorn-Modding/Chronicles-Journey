@@ -251,6 +251,7 @@ final class VesselTransfer {
                         ? "The ship has escaped the pirates and reached its destination."
                         : "The storm has cleared and the ship has reached its destination.");
             }
+            JourneyTravelEvents.publishCompleted(server, completed);
         } else {
             reserve(server, completed);
         }

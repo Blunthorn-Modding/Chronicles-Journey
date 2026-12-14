@@ -182,6 +182,38 @@ final class TransferJournalTest {
     }
 
     @Test
+    void returnVoyageIsCompleteOnlyAfterADurableReturnAndSurvivesLaterDepartures() throws IOException {
+        Path path = directory.resolve("return-voyage.bin");
+        var journal = TransferJournal.open(path);
+        var outward = evidence(3);
+        var emptyHome = new AreaSnapshot(outward.source().bounds(), List.of("{\"Name\":\"minecraft:air\"}"), new int[3], Map.of());
+        var back = new VesselInspection.Result(outward.landingAfter(), emptyHome, outward.source(), 1, 1);
+        var traveler = new PassengerManifest(List.of(new PassengerManifest.Traveler(new UUID(0, 1), new Vec3d(0.5, 1, 0.5))), List.of());
+        var home = "sky_dock";
+        var finalIsland = "isles";
+        var sites = Set.of(home, finalIsland);
+        var goal = new TransferJournal.ReturnVoyage(home, finalIsland, false);
+
+        var outbound = journal.prepare("outbound", CONFIG_HASH, outward, List.of(), traveler, new TransferJournal.Leg(home, finalIsland), sites, goal);
+        journal.advance(outbound.id(), TransferJournal.Stage.PREPARED, TransferJournal.Stage.PLACING);
+        journal.advance(outbound.id(), TransferJournal.Stage.PLACING, TransferJournal.Stage.ARRIVING);
+        journal.advance(outbound.id(), TransferJournal.Stage.ARRIVING, TransferJournal.Stage.RETIRING);
+        assertFalse(goal.wasCompletedBy(journal.advance(outbound.id(), TransferJournal.Stage.RETIRING, TransferJournal.Stage.COMPLETE)));
+
+        var inbound = journal.prepare("inbound", CONFIG_HASH, back, List.of(), traveler, new TransferJournal.Leg(finalIsland, home), sites, goal);
+        journal.advance(inbound.id(), TransferJournal.Stage.PREPARED, TransferJournal.Stage.PLACING);
+        journal.advance(inbound.id(), TransferJournal.Stage.PLACING, TransferJournal.Stage.ARRIVING);
+        journal.advance(inbound.id(), TransferJournal.Stage.ARRIVING, TransferJournal.Stage.RETIRING);
+        var reopened = TransferJournal.open(path);
+        assertFalse(goal.wasCompletedBy(reopened.current()));
+        assertTrue(goal.wasCompletedBy(reopened.advance(inbound.id(), TransferJournal.Stage.RETIRING, TransferJournal.Stage.COMPLETE)));
+        var next = TransferJournal.open(path).prepare("outbound", CONFIG_HASH, outward, List.of(), traveler,
+                new TransferJournal.Leg(home, finalIsland), sites, goal);
+        assertTrue(goal.wasCompletedBy(next));
+        assertFalse(new TransferJournal.ReturnVoyage(home, "ruins", false).wasCompletedBy(next));
+    }
+
+    @Test
     void routeIncidentIsChosenOnlyAtCommitAndSurvivesEveryCheckpoint() throws IOException {
         Path path = directory.resolve("journey-transfer.bin");
         var journal = TransferJournal.open(path);

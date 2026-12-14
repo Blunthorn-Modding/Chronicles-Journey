@@ -31,8 +31,16 @@ final class RouteDiscovery {
     /** Finds the fewest crossings using exactly the routes available with a fresh discovery history. */
     static List<String> clueFreePath(JourneyConfig config) {
         if (config.vessel() == null || config.finale() == null) return List.of();
-        String start = config.vessel().initialDestination();
-        if (!config.destinations().containsKey(start) || !config.destinations().containsKey(config.finale())
+        return clueFreePath(config, config.vessel().initialDestination(), config.finale());
+    }
+
+    static List<String> clueFreeReturn(JourneyConfig config) {
+        if (config.returnVoyage() == null) return List.of();
+        return clueFreePath(config, config.finale(), config.vessel().initialDestination());
+    }
+
+    private static List<String> clueFreePath(JourneyConfig config, String start, String destination) {
+        if (!config.destinations().containsKey(start) || !config.destinations().containsKey(destination)
                 || config.bookClues().containsValue(start)) return List.of();
         var outgoing = new HashMap<String, List<String>>();
         for (var route : knownRoutes(config, Map.of(), Set.of())) {
@@ -46,7 +54,7 @@ final class RouteDiscovery {
         frontier.add(start);
         while (!frontier.isEmpty()) {
             String island = frontier.removeFirst();
-            if (island.equals(config.finale())) {
+            if (island.equals(destination)) {
                 var path = new ArrayList<String>();
                 while (!island.equals(start)) {
                     path.add(island);

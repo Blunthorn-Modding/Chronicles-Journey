@@ -481,46 +481,66 @@ final class JourneyEditorScreen extends Screen implements CompanionSetupScreen {
     private void finale(int x, int y, int width) {
         destination = clamp(destination, draft.destinations.size());
         Island island = selectedIsland();
+        fieldLabels.add(new FieldLabel("The GM decides when the session ends.", x, y + 5, width, true));
         if (island == null) {
-            fieldLabels.add(new FieldLabel("Add an island before choosing the finale.", x, y + 5, width, true));
+            fieldLabels.add(new FieldLabel("Add an island before choosing the final destination.", x, y + 23, width, true));
             return;
         }
-        fieldLabels.add(new FieldLabel(draft.finale == null ? "Choose a finale island." : "Finale: " + islandLabel(draft.finale), x, y + 5, width));
+        fieldLabels.add(new FieldLabel(draft.finale == null ? "Choose the final destination." : "Final destination: " + islandLabel(draft.finale), x, y + 22, width));
         int half = (width - 4) / 2;
-        button("Set as finale", x, y + 23, half, () -> {
+        button("Set as destination", x, y + 39, half, () -> {
             draft.finale = island.id;
             finaleOffset = 0;
             clearAndInit();
         }, !island.id.equals(draft.finale));
-        button("Clear finale", x + half + 4, y + 23, width - half - 4, () -> {
+        button("Clear destination", x + half + 4, y + 39, width - half - 4, () -> {
             draft.finale = null;
+            draft.returnRequired = false;
             finaleOffset = 0;
             clearAndInit();
         }, draft.finale != null);
         if (draft.finale == null) return;
+        button(draft.returnRequired ? "Return to initial dock required" : "Return to initial dock optional", x, y + 62, width, () -> {
+            draft.returnRequired = !draft.returnRequired;
+            finaleOffset = 0;
+            clearAndInit();
+        });
+        int detailsY = y + 86;
         if (draft.bookClues.containsValue(draft.finale)) {
-            fieldLabels.add(new FieldLabel("Assign the finale’s book clue to an optional island.", x, y + 50, width, true));
+            fieldLabels.add(new FieldLabel("Assign this destination’s book clue to an optional island.", x, detailsY, width, true));
             return;
         }
         if (draft.vessel == null) {
-            fieldLabels.add(new FieldLabel("Register the ship to check the route from its initial dock.", x, y + 50, width, true));
+            fieldLabels.add(new FieldLabel("Register the ship to check the route from its initial dock.", x, detailsY, width, true));
             return;
         }
-        List<String> path;
+        JourneyConfig config;
         try {
-            path = RouteDiscovery.clueFreePath(draft.config());
+            config = draft.config();
         } catch (IllegalArgumentException | IllegalStateException invalid) {
-            fieldLabels.add(new FieldLabel(invalid.getMessage(), x, y + 50, width, true));
+            fieldLabels.add(new FieldLabel(invalid.getMessage(), x, detailsY, width, true));
             return;
         }
+        var path = RouteDiscovery.clueFreePath(config);
         if (path.isEmpty()) {
-            fieldLabels.add(new FieldLabel("Connect the initial dock to the finale with routes and islands available without clues.", x, y + 50, width, true));
+            fieldLabels.add(new FieldLabel("Connect the initial dock to the final destination with routes and islands available without clues.", x, detailsY, width, true));
             return;
         }
-        fieldLabels.add(new FieldLabel("Clue-free route from the initial dock", x, y + 50, width));
-        int listY = y + 64;
-        addList(x, listY, width, footerY() - listY - 5, path.stream().map(this::islandLabel).toList(), finaleOffset, -1,
-                false, ignored -> {}, offset -> finaleOffset = offset, index -> islandLabel(path.get(index)));
+        var itinerary = new ArrayList<>(path.stream().map(this::islandLabel).toList());
+        if (draft.returnRequired) {
+            var home = RouteDiscovery.clueFreeReturn(config);
+            if (home.isEmpty()) {
+                String problem = config.returnVoyage() == null ? "Choose a final destination separate from the initial dock."
+                        : "Connect the final destination back to the initial dock without clues.";
+                fieldLabels.add(new FieldLabel(problem, x, detailsY, width, true));
+                return;
+            }
+            home.subList(1, home.size()).stream().map(this::islandLabel).forEach(itinerary::add);
+        }
+        fieldLabels.add(new FieldLabel(draft.returnRequired ? "Clue-free round trip" : "Clue-free route from the initial dock", x, detailsY, width));
+        int listY = detailsY + 14;
+        addList(x, listY, width, footerY() - listY - 5, itinerary, finaleOffset, -1,
+                false, ignored -> {}, offset -> finaleOffset = offset, itinerary::get);
     }
 
     private String mapHint = "";
@@ -1021,7 +1041,7 @@ final class JourneyEditorScreen extends Screen implements CompanionSetupScreen {
         } else if (draft.vessel != null && draft.vessel.initial.equals(value.id)) {
             notice = "Choose another initial ship dock before deleting this island.";
         } else if (value.id.equals(draft.finale)) {
-            notice = "Choose another finale or clear it before deleting this island.";
+            notice = "Choose another final destination or clear it before deleting this island.";
         } else {
             draft.bookClues.values().removeIf(island -> island.equals(value.id));
             draft.destinations.remove(destination);
@@ -1290,7 +1310,7 @@ final class JourneyEditorScreen extends Screen implements CompanionSetupScreen {
         final String label;
         PiratePane(String label) { this.label = label; }
     }
-    private enum Page { ISLANDS("Islands"), ROUTES("Routes"), CLUES("Clues"), FINALE("Finale"), VESSEL("Ship"), PIRATE_SHIP("Pirate ship"), RULES("Rules"), READINESS("Components"); final String label; Page(String label) { this.label = label; } static Page of(String label) { for (Page page : values()) if (page.label.equals(label)) return page; return null; } }
+    private enum Page { ISLANDS("Islands"), ROUTES("Routes"), CLUES("Clues"), FINALE("Final destination"), VESSEL("Ship"), PIRATE_SHIP("Pirate ship"), RULES("Rules"), READINESS("Components"); final String label; Page(String label) { this.label = label; } static Page of(String label) { for (Page page : values()) if (page.label.equals(label)) return page; return null; } }
     private static final class Draft {
         final List<Island> destinations = new ArrayList<>();
         final List<Route> routes = new ArrayList<>();
@@ -1303,6 +1323,7 @@ final class JourneyEditorScreen extends Screen implements CompanionSetupScreen {
         boolean shipRespawns;
         boolean finiteResources;
         String finale;
+        boolean returnRequired;
         String problem = "";
 
         static Draft read(String json) {
@@ -1366,6 +1387,7 @@ final class JourneyEditorScreen extends Screen implements CompanionSetupScreen {
             draft.shipRespawns = config.shipRespawns();
             draft.finiteResources = config.finiteResources();
             draft.finale = config.finale();
+            draft.returnRequired = config.returnRequired();
             draft.bookClues.putAll(config.bookClues());
             return draft;
         }
@@ -1401,7 +1423,7 @@ final class JourneyEditorScreen extends Screen implements CompanionSetupScreen {
             PirateShip.Design pirateDesign = pirateShip == null ? null
                     : new PirateShip.Design(pirateShip.region, pirateShip.guards, pirateShip.cannons, pirateShip.capture);
             return new JourneyConfig(islands, paths, required, registration, allowAshore, crewCanDepart, shipRespawns,
-                    bookClues, pirateDesign, finiteResources, finale);
+                    bookClues, pirateDesign, finiteResources, finale, returnRequired);
         }
 
         private static BlockPosition position(Position position) {

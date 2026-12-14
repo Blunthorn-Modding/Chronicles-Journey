@@ -62,7 +62,7 @@ The solo review pack contains one prepared dedicated save under `Journey Review 
 
 ## Configuration file reference
 
-The editors save `world/chronicle/journey.json` in schema 12, schema 13 with a custom pirate ship, schema 14 with finite growth enabled, or schema 15 with a finale. Earlier schemas still load, including earlier Event-based routes and notes. Earlier routes keep danger off until configured. Older readiness components require 100% of their recorded block types. Earlier charts get default marker positions and a route distance of 1 wherever those fields were absent. Schema 5 per-traveler bread and schema 5–6 distance × crew bread become pooled food at the same bread-equivalent quantity. To edit the file directly, stop the server. Replace the illustrative dimension keys, site IDs and revisions with those of your map.
+The editors save `world/chronicle/journey.json` in schema 12, schema 13 with a custom pirate ship, schema 14 with finite growth enabled, schema 15 with a final destination, or schema 16 with a required return. Earlier schemas still load, including earlier Event-based routes and notes. Earlier routes keep danger off until configured. Older readiness components require 100% of their recorded block types. Earlier charts get default marker positions and a route distance of 1 wherever those fields were absent. Schema 5 per-traveler bread and schema 5–6 distance × crew bread become pooled food at the same bread-equivalent quantity. To edit the file directly, stop the server. Replace the illustrative dimension keys, site IDs and revisions with those of your map.
 
 ```json
 {
@@ -123,7 +123,13 @@ The initial dock is visible from the start. Every other island assigned to a clu
 
 Place clues as one-time finds in the intended locations. Leave Core's **Keep placed until found** and recurring loot distribution off for Journey clues. Use clues to reveal optional passages, supply islands and other advantages.
 
-Under **Game setup → Journey expedition → Finale**, select the ending island, choose **Set as finale**, and save. With a registered ship, the editor lists a route from the initial dock using the fewest crossings available before the crew finds clues. An island hidden by a clue or an Event-gated route cannot serve as part of this path. The preview checks the chart connections. Supplies, damage and encounters still affect the actual voyage. Reaching the finale updates the ship's dock and visit history like any other crossing. Use Core's normal session controls and Events for the ending.
+Under **Game setup → Journey expedition → Final destination**, select an island, choose **Set as destination**, and save. The final destination marks a voyage objective. The GM ends the session through Chronicle's session controls, whether the crew has reached the objective, missed it, or continued sailing.
+
+Enable **Return to initial dock required** to make the round trip the objective. Game setup shows when the crew reaches the final destination and when the ship returns. Journey records a completed return with the same saved passage that publishes the destination and crew positions. The editor checks both directions using only routes and islands available before clues are found. Supplies, damage and encounters still affect the actual voyage.
+
+### Events after a voyage
+
+In **Game Events**, use **Ship arrived at island** to react to the crew reaching a destination by any route. Use **Journey passage completed** to target one direction on a particular route. Choose a Participants or Region audience. Journey checks the Event prerequisites when the occupied passage is confirmed during active play. Chronicle receives the trigger when the destination and crew are saved, the source has been retired, and Journey has recorded arrival. Storms and pirate stops leave the trigger waiting for the final dock. Core handles any configured delay, repeat frequency and outcomes. For a cue on the return home, you can have the final destination's arrival Event set a flag, then require that flag on the initial dock's arrival Event.
 
 ## Route discovery
 

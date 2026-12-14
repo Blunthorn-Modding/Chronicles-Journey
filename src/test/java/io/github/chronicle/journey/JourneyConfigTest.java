@@ -323,6 +323,10 @@ final class JourneyConfigTest {
         assertEquals(older.requiredComponents(), config.requiredComponents());
         assertTrue(config.finiteResources());
         assertEquals(config, JourneyConfig.decode(config.encode()));
+        assertFalse(config.returnRequired());
+        var roundTrip = decode(withFinale.replace("\"schema\":15", "\"schema\":16,\"returnRequired\":true"));
+        assertTrue(roundTrip.returnRequired());
+        assertEquals(roundTrip, JourneyConfig.decode(roundTrip.encode()));
         assertThrows(IllegalArgumentException.class, () -> decode(withFinale.replace("\"finale\":\"isles\"", "\"finale\":\"missing\"")));
     }
 

@@ -70,6 +70,7 @@ public final class Journey implements ModInitializer {
         if (PackagedScenarios.selected().filter(SCENARIO::equals).isEmpty()) return;
         PirateTemplates.register();
         JourneyNavigation.register();
+        JourneyTravelEvents.register();
         ServerTickEvents.END_SERVER_TICK.register(server -> JourneyTransit.tick(server, JOURNALS.get(server)));
         CampaignRuntimeLifecycle.onLoad(Journey::load);
         CampaignRuntimeLifecycle.onClose(server -> {
@@ -210,7 +211,7 @@ public final class Journey implements ModInitializer {
             var costs = VesselSupplies.costs(selectedRoute, passengers);
             var stores = stores(server, config, bounds, fuel, costs.isEmpty());
             var supplies = VesselSupplies.quote(server, evidence, costs, stores);
-            var draft = prepare(journal, setup, selectedRoute, supplies, stores, passengers);
+            var draft = prepare(server, journal, setup, selectedRoute, supplies, stores, passengers);
             String quote = costs.isEmpty() ? "Free route." : "Arrival cost: " + costs.entrySet().stream()
                     .map(item -> VesselSupplies.costLabel(item.getKey(), item.getValue())).collect(Collectors.joining(", ")) + ".";
             feedback(source, "Prepared Journey " + (passengers == null ? "transfer " : "passage ") + draft.id() + ". " + quote
@@ -310,11 +311,13 @@ public final class Journey implements ModInitializer {
         return new VerifiedDraft(priced, route.danger(), setup.config().pirateShip());
     }
 
-    static TransferJournal.Prepared prepare(TransferJournal journal, Setup setup, JourneyConfig.Route route, VesselSupplies.Quote supplies,
+    static TransferJournal.Prepared prepare(MinecraftServer server, TransferJournal journal, Setup setup, JourneyConfig.Route route, VesselSupplies.Quote supplies,
                                              List<Integer> stores, PassengerManifest passengers) throws IOException {
+        JourneyTravelEvents.publishCompleted(server, journal.current());
         var leg = setup.config().vessel() == null ? null : new TransferJournal.Leg(route.from(), route.to());
+        var voyage = passengers == null ? null : setup.config().returnVoyage();
         return journal.prepare(route.id(), setup.configHash(), supplies.evidence(), stores, passengers, leg,
-                setup.config().destinations().keySet());
+                setup.config().destinations().keySet(), voyage);
     }
 
     static JourneyConfig.Route knownRoute(MinecraftServer server, JourneyConfig config, String id) {
@@ -412,6 +415,7 @@ public final class Journey implements ModInitializer {
         }
         server.getPlayerManager().saveAllPlayerData();
         PassengerTravel.requireSaved(server, passengers, draft.source().bounds());
+        JourneyTravelEvents.prepare(server, draft);
         var id = draft.id();
         draft = journal.commit(id, live, verified.danger(), transit, raider);
         VesselTransfer.reserve(server, draft);
@@ -631,12 +635,18 @@ public final class Journey implements ModInitializer {
         var facts = new ArrayList<Fact>();
         facts.add(new Fact("Route network", config.destinations().size() + " destinations, " + config.routes().size() + " directed routes"));
         if (config.finale() != null) {
-            facts.add(new Fact("Finale", config.destinations().get(config.finale()).label()));
+            facts.add(new Fact("Final destination", config.destinations().get(config.finale()).label()));
             var path = RouteDiscovery.clueFreePath(config);
             String itinerary = path.isEmpty()
-                    ? (config.vessel() == null ? "Register the ship to check the route." : "Connect the initial dock to the finale without clues.")
-                    : path.stream().map(id -> config.destinations().get(id).label()).collect(Collectors.joining(" → "));
-            facts.add(new Fact("Clue-free route", itinerary));
+                    ? (config.vessel() == null ? "Register the ship to check the route." : "Connect the initial dock to the final destination without clues.")
+                    : describePath(config, path);
+            facts.add(new Fact("Clue-free outbound route", itinerary));
+            if (config.returnRequired() && config.vessel() != null) {
+                var home = RouteDiscovery.clueFreeReturn(config);
+                facts.add(new Fact("Clue-free return route", home.isEmpty() ? "Connect the final destination back to the initial dock without clues."
+                        : describePath(config, home)));
+            }
+            facts.add(new Fact("Voyage goal", voyageProgress(server, config)));
         }
         facts.add(new Fact("Navigation table", "Use a cartography table aboard the registered vessel."));
         if (!config.requiredComponents().isEmpty()) {
@@ -663,6 +673,27 @@ public final class Journey implements ModInitializer {
             facts.add(new Fact("Landing Points", "Core authoring is unavailable. Check the server log."));
         }
         return new GameSetupTools.Status(0, facts, Map.of());
+    }
+
+    private static String describePath(JourneyConfig config, List<String> path) {
+        return path.stream().map(id -> config.destinations().get(id).label()).collect(Collectors.joining(" → "));
+    }
+
+    private static String voyageProgress(MinecraftServer server, JourneyConfig config) {
+        if (config.vessel() == null) return "Register the ship to track the voyage goal.";
+        try {
+            var evidence = requireJournal(server).current();
+            boolean reached = evidence != null && evidence.visited().contains(config.finale());
+            if (!config.returnRequired()) return reached ? "Final destination reached. The GM controls the session."
+                    : "Reach the final destination.";
+            var voyage = config.returnVoyage();
+            if (voyage == null) return "Choose a final destination separate from the initial dock.";
+            if (voyage.wasCompletedBy(evidence)) return "Returned to the initial dock. The GM controls the session.";
+            return reached ? "Final destination reached. Return to " + config.destinations().get(voyage.home()).label() + "."
+                    : "Reach the final destination, then return to the initial dock.";
+        } catch (IOException | IllegalStateException unavailable) {
+            return "Voyage progress is unavailable. Check the Journey transfer status.";
+        }
     }
 
     static String landingStatus(JourneyConfig.Destination destination, AuthoringSite site) {

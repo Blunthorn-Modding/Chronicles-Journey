@@ -123,6 +123,8 @@ final class RouteDiscoveryTest {
         assertEquals(List.of("dock", "harbor", "finale"), RouteDiscovery.clueFreePath(chart));
         assertEquals(List.of("harbor", "finale"), RouteDiscovery.clueFreePath(finaleChart(valid, "harbor")));
         assertEquals(List.of(), RouteDiscovery.clueFreePath(finaleChart(valid, "supply")));
+        assertEquals(List.of("finale", "dock"), RouteDiscovery.clueFreeReturn(chart));
+        assertEquals(List.of(), RouteDiscovery.clueFreeReturn(finaleChart(valid.stream().filter(route -> route != wrongDirection).toList(), "dock")));
         assertEquals(List.of(wrongDirection, baselineStart, baselineFinish), RouteDiscovery.knownRoutes(chart, Map.of(), Set.of()));
     }
 
@@ -132,7 +134,7 @@ final class RouteDiscoveryTest {
             islands.put(id, new JourneyConfig.Destination(id, id, "minecraft:overworld", id, 1));
         }
         var ship = new JourneyConfig.Vessel("Wayfarer", start, "hull", 1, List.of());
-        return new JourneyConfig(islands, routes, List.of(), ship, true, false, false, Map.of(BOOK, "supply"), null, false, "finale");
+        return new JourneyConfig(islands, routes, List.of(), ship, true, false, false, Map.of(BOOK, "supply"), null, false, "finale", true);
     }
 
     private static EventExecution execution(String type, String book, EventOccurrencePolicy policy,

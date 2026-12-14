@@ -149,7 +149,7 @@ final class JourneyNavigation {
     private static TransferJournal.Prepared complete(MinecraftServer server, ServerPlayerEntity player, Journey.Setup setup, JourneyConfig.Route route,
                                  Preview preview) throws IOException, CommandSyntaxException {
         var journal = Journey.requireJournal(server);
-        var draft = Journey.prepare(journal, setup, route, preview.quote, preview.stores, preview.manifest);
+        var draft = Journey.prepare(server, journal, setup, route, preview.quote, preview.stores, preview.manifest);
         try {
             return Journey.completePassage(player.getCommandSource(), journal, draft);
         } catch (IOException | CommandSyntaxException | IllegalArgumentException | IllegalStateException failure) {

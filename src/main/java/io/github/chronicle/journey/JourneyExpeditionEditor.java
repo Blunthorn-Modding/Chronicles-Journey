@@ -107,10 +107,16 @@ final class JourneyExpeditionEditor {
         }
         if (draft.finale() != null && (state.section() == JourneyUi.Section.EXPEDITION || state.section() == JourneyUi.Section.VESSEL)) {
             if (draft.bookClues().containsValue(draft.finale())) {
-                throw new IllegalArgumentException("Keep the finale visible from the start. Assign its book clue to an optional island.");
+                throw new IllegalArgumentException("Keep the final destination visible from the start. Assign its book clue to an optional island.");
             }
             if (draft.vessel() != null && RouteDiscovery.clueFreePath(draft).isEmpty()) {
-                throw new IllegalArgumentException("Add a route to the finale from the initial ship dock that the crew can follow without clues.");
+                throw new IllegalArgumentException("Add a route from the initial dock to the final destination that the crew can follow without clues.");
+            }
+            if (draft.returnRequired() && draft.vessel() != null) {
+                if (draft.returnVoyage() == null) throw new IllegalArgumentException("Choose a final destination separate from the initial dock for a return voyage.");
+                if (RouteDiscovery.clueFreeReturn(draft).isEmpty()) {
+                    throw new IllegalArgumentException("Add a route back to the initial dock that the crew can follow without clues.");
+                }
             }
         }
         var sites = AuthoringRuntime.get(server).service().state().sites();
@@ -126,7 +132,7 @@ final class JourneyExpeditionEditor {
             var pirate = PirateShip.validateDesign(server, captured.pirateShip(), previous.pirateShip(), sites);
             captured = new JourneyConfig(captured.destinations(), captured.routes(), captured.requiredComponents(), captured.vessel(),
                     captured.allowAshore(), captured.crewCanDepart(), captured.shipRespawns(), captured.bookClues(), pirate,
-                    captured.finiteResources(), captured.finale());
+                    captured.finiteResources(), captured.finale(), captured.returnRequired());
         }
         var saved = Journey.saveSetup(server, state.revision(), captured);
         return view(server, state.token(), saved, state.section().savedNotice(), state.section());
@@ -139,7 +145,8 @@ final class JourneyExpeditionEditor {
                 section == JourneyUi.Section.VESSEL ? edited.requiredComponents() : previous.requiredComponents(),
                 section == JourneyUi.Section.VESSEL ? edited.vessel() : previous.vessel(),
                 rules.allowAshore(), rules.crewCanDepart(), rules.shipRespawns(), chart.bookClues(),
-                section == JourneyUi.Section.PIRATES ? edited.pirateShip() : previous.pirateShip(), rules.finiteResources(), chart.finale());
+                section == JourneyUi.Section.PIRATES ? edited.pirateShip() : previous.pirateShip(),
+                rules.finiteResources(), chart.finale(), chart.returnRequired());
     }
 
     private static void validate(JourneyConfig config, Map<String, AuthoringSite> sites, TransferJournal.Prepared evidence,
