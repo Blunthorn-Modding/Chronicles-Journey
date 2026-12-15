@@ -136,7 +136,7 @@ The principal ship may be an **airship** for Campaign 01 or a **sailing ship** i
 
 ### 5.1 Vessel definition
 
-The organizer must register a vessel using Core's existing Region/Point/block-site authoring plus **new vessel metadata and relocation support**. This registration workflow does not exist yet:
+The organizer registers the vessel through Journey's Ship setup using Core Regions, Points and Block sites. The vessel definition covers the following.
 
 - Structure/ship identifier and name.
 - Current world and location; intended travel placement anchor/offset.
@@ -177,6 +177,12 @@ A transfer must have one durable coordinating operation. It cannot be made atomi
 A destination must reserve enough clear space for the actual structure. **Never overwrite prepared world builds or wipe an existing area silently.** Orientation changes should only be used if supported and correctly rotate block states and related entities.
 
 This is **world-to-world relocation**, not a request to implement continuously moving block-ship physics or a real-time flight simulator.
+
+### 5.4 Reusable ships
+
+Organizers can register a ship from a Minecraft build and export it as a reusable template, either on its own or with the expedition's mod settings. A downloadable ship carries its hull, navigation table, supply sites, configured components, and respawn Points. The receiving organizer chooses where to place and register it in their world.
+
+Journey also ships a catalog of starter ships built by the organizer. Bundled and downloaded ships use the same format and setup flow. Once placed, every ship becomes the persistent vessel for that expedition and keeps the crew's changes as it travels.
 
 ---
 
@@ -256,6 +262,10 @@ Supplies must be **real Minecraft items**, physically collected and put into des
 - Travel may additionally deduct a **clearly disclosed, exact quantity** of provisions from the ship stores if this rule is enabled for the campaign.
 - Keep normal survival hunger meaningful; avoid double counting food costs without showing that both rules are active.
 - Examples and values are for balancing, not yet canon.
+
+#### Return harvest
+
+The organizer can mark crop plots in the expedition's worlds. With a return voyage configured, the first completed arrival at the final destination matures replanted crops in those plots once. The crew can gather those crops when they revisit the plots on the way home. The plot must still contain planted crops. Unplanted plots and resources elsewhere retain their normal campaign growth rules. Repeated trips to the finale give no additional refresh.
 
 ### 7.3 Repairs and equipment
 
@@ -520,6 +530,8 @@ These are functional acceptance scenarios, **not** a prescribed milestone or imp
 14. **Future setting is viable:** A later campaign can configure a conventional sailing ship and different maps without rewriting Chronicle Core's transferable-structure, resource or component mechanics.
 15. **Optional discoveries help the crew:** Starting with no discoveries, the crew can follow an authored baseline path to the finale. Skipping a clue leaves its shortcuts and resupply islands hidden. Finding that clue at its original source opens the corresponding options.
 16. **Danger follows the route:** Controlled rolls exercise a quiet crossing and each configured incident pool. Unknown hides the underlying setting from crew. Recovery retains the same outcome, and applied ship damage remains until repaired.
+17. **Ships are reusable:** A template can be shared by itself, exported with expedition settings, or bundled with Journey. A fresh campaign can place it at a different dock and sail it with its registered fixtures intact.
+18. **The return leg has a second harvest:** Only marked plots with replanted crops mature after the first qualifying finale arrival. A restart during the refresh or another visit to the finale gives no extra harvest.
 
 ---
 
@@ -535,7 +547,7 @@ The following values and policies have **not** been finalized. They should be se
 - The precise rule for selecting/authorizing a destination (captain, shared confirmation, etc.).
 - Whether route costs are fixed per edge or affected by *explicitly visible* conditions, such as a known storm detour.
 - Route danger rates, the damage limits of individual storms and whether the pirate encounter fits the first campaign.
-- Consider finite food and timber on the expedition maps. Crops, other food sources and trees would stay depleted once harvested so a permanent farm cannot remove the need to resupply. Define which resources and map locations this applies to during campaign authoring.
+- Choose which crop plots offer a second harvest and how abundant they are. Place them where they support the return journey's intended route choices.
 - Difficulty/gamerule behavior that can be reliably applied to worlds managed by the pinned version of Multiworld.
 - Starting destination, final destination, mystery, route graph and the number of prepared world maps.
 - Specific defeat/death rules and how the GM narrates a failed expedition.
