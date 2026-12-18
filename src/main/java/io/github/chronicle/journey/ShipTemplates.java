@@ -17,12 +17,15 @@ import io.github.chronicle.core.server.GameSetupTools;
 import io.github.chronicle.core.server.RuntimeHolds;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Base64;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.TreeSet;
 import net.minecraft.block.Blocks;
 import net.minecraft.block.entity.BlockEntity;
 import net.minecraft.server.MinecraftServer;
@@ -223,23 +226,56 @@ public final class ShipTemplates {
         file.save(encode(template));
     }
 
+    /** Lists portable files, bundled data-pack templates and a scenario's embedded ship. */
+    static List<String> catalog(MinecraftServer server) throws IOException {
+        var ids = new TreeSet<String>();
+        Path folder = templateFolder(server);
+        if (Files.isDirectory(folder, LinkOption.NOFOLLOW_LINKS)) {
+            try (var files = Files.find(folder, 2, (path, attributes) -> attributes.isRegularFile()
+                    && path.getFileName().toString().endsWith(".json"))) {
+                files.forEach(path -> {
+                    String relative = folder.relativize(path).toString();
+                    String id = relative.substring(0, relative.length() - 5).replace(java.io.File.separatorChar, ':');
+                    if (AuthoringSite.ID.matcher(id).matches()) ids.add(id);
+                });
+            } catch (java.io.UncheckedIOException unavailable) {
+                throw unavailable.getCause();
+            }
+        }
+        String directory = "journey/ships/";
+        for (var resource : server.getResourceManager().findResources("journey/ships", id -> id.getPath().endsWith(".json")).keySet()) {
+            String path = resource.getPath();
+            String id = resource.getNamespace() + ":" + path.substring(directory.length(), path.length() - 5);
+            if (AuthoringSite.ID.matcher(id).matches()) ids.add(id);
+        }
+        if (JourneyScenarioContent.profileTemplate() != null) ids.add(JourneyScenarioContent.SHIP_ID);
+        return List.copyOf(ids);
+    }
+
     public static Template load(MinecraftServer server, String id) throws IOException {
         byte[] bytes = storage(server, id).load();
+        Identifier resourceId = null;
         if (bytes == null && id.equals(JourneyScenarioContent.SHIP_ID)) {
             var embedded = JourneyScenarioContent.profileTemplate();
             if (embedded != null) return embedded;
         }
         if (bytes == null) {
-            var name = Identifier.of(id.contains(":") ? id : "chronicle_journey:" + id);
-            var resource = server.getResourceManager().getResource(name.withPath(path -> "journey/ships/" + path + ".json"));
+            resourceId = templateIdentifier(id);
+            var resource = server.getResourceManager().getResource(resourceId.withPath(path -> "journey/ships/" + path + ".json"));
             if (resource.isEmpty()) throw new IllegalArgumentException("No local, bundled or profile ship template named " + id + ".");
             try (var stream = resource.get().getInputStream()) {
                 bytes = stream.readNBytes(MAX_BYTES + 1);
             }
         }
         var template = decode(bytes);
-        if (!template.id().equals(id)) throw new IllegalArgumentException("The ship template ID does not match the requested ID.");
+        if (!template.id().equals(id) && (resourceId == null || !resourceId.equals(templateIdentifier(template.id())))) {
+            throw new IllegalArgumentException("The ship template ID does not match the requested ID.");
+        }
         return template;
+    }
+
+    private static Identifier templateIdentifier(String id) {
+        return Identifier.of(id.contains(":") ? id : "chronicle_journey:" + id);
     }
 
     static LiteralArgumentBuilder<ServerCommandSource> commands() {
@@ -299,7 +335,7 @@ public final class ShipTemplates {
         if (!(site instanceof AuthoringSite.Region region)) throw new IllegalArgumentException("Dock must name an existing Core Region.");
         return region;
     }
-    private static void editing(ServerCommandSource source) {
+    static void editing(ServerCommandSource source) {
         String denied = GameSetupTools.guardReason(source, GameSetupTools.Guard.EDIT);
         if (denied != null) throw new IllegalStateException(denied);
         if (RuntimeHolds.reason(source.getServer()) != null) throw new IllegalStateException("Finish the active Chronicle operation before changing a ship template.");
@@ -411,7 +447,9 @@ public final class ShipTemplates {
         return new BlockPosition(origin.x() + relative.x(), origin.y() + relative.y(), origin.z() + relative.z());
     }
     private static void requireShape(AreaBounds source, AreaBounds target) {
-        if (source.sizeX() != target.sizeX() || source.sizeY() != target.sizeY() || source.sizeZ() != target.sizeZ()) throw new IllegalArgumentException("Dock Region must have the same dimensions as the ship template.");
+        if (source.sizeX() != target.sizeX() || source.sizeY() != target.sizeY() || source.sizeZ() != target.sizeZ()) {
+            throw new IllegalArgumentException("Choose a dock Region measuring " + source.sizeX() + " x " + source.sizeY() + " x " + source.sizeZ() + " blocks (X, Y, Z).");
+        }
     }
     private static List<CellWrite> prepareWrites(MinecraftServer server, Template template, AreaBounds target, boolean resume) {
         requireShape(template.snapshot().bounds(), target);
@@ -463,7 +501,10 @@ public final class ShipTemplates {
 
     private static AtomicDataFile storage(MinecraftServer server, String id) {
         if (!AuthoringSite.ID.matcher(id).matches()) throw new IllegalArgumentException("Template ID is invalid.");
-        return new AtomicDataFile(server.getSavePath(WorldSavePath.ROOT).resolve("chronicle").resolve("journey-ship-templates").resolve(id.replace(':', '/') + ".json"), MAX_BYTES);
+        return new AtomicDataFile(templateFolder(server).resolve(id.replace(':', '/') + ".json"), MAX_BYTES);
+    }
+    private static Path templateFolder(MinecraftServer server) {
+        return server.getSavePath(WorldSavePath.ROOT).resolve("chronicle").resolve("journey-ship-templates");
     }
     private static AtomicDataFile intentStorage(MinecraftServer server) {
         return new AtomicDataFile(server.getSavePath(WorldSavePath.ROOT).resolve("chronicle").resolve("journey-ship-install.json"), 4096);

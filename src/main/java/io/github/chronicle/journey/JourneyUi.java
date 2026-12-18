@@ -24,19 +24,20 @@ final class JourneyUi {
     }
 
     enum Action {
-        SELECT, REFRESH, REVIEW, CONFIRM, BACK, SAVE, CONTINUE, BIND_LOOT, CLEAR_LOOT, CLOSE_EDITOR, CHECK_ROUTE;
+        SELECT, REFRESH, REVIEW, CONFIRM, BACK, SAVE, CONTINUE, BIND_LOOT, CLEAR_LOOT, CLOSE_EDITOR, CHECK_ROUTE,
+        CAPTURE_SHIP, PREVIEW_SHIP, PLACE_SHIP;
 
         int maxValue() {
             return switch (this) {
                 case SAVE -> JourneyConfig.MAX_BYTES;
-                case CHECK_ROUTE -> MAX_ROUTE_CHECK;
+                case CHECK_ROUTE, PREVIEW_SHIP, PLACE_SHIP -> MAX_ROUTE_CHECK;
                 default -> 256;
             };
         }
     }
 
     record Request(Action action, UUID token, String value) implements CustomPayload {
-        static final Id<Request> ID = new Id<>(Identifier.of("chronicle_journey", "ui_request_v15"));
+        static final Id<Request> ID = new Id<>(Identifier.of("chronicle_journey", "ui_request_v16"));
         static final PacketCodec<RegistryByteBuf, Request> CODEC = PacketCodec.ofStatic((buf, value) -> {
             buf.writeEnumConstant(value.action);
             buf.writeUuid(value.token);
@@ -50,7 +51,7 @@ final class JourneyUi {
     }
 
     record View(boolean editor, boolean open, String data) implements CustomPayload {
-        static final Id<View> ID = new Id<>(Identifier.of("chronicle_journey", "ui_view_v15"));
+        static final Id<View> ID = new Id<>(Identifier.of("chronicle_journey", "ui_view_v16"));
         static final PacketCodec<RegistryByteBuf, View> CODEC = PacketCodec.ofStatic((buf, value) -> {
             buf.writeBoolean(value.editor);
             buf.writeBoolean(value.open);
@@ -71,6 +72,22 @@ final class JourneyUi {
     record RouteCheckRequest(UUID id, RouteCheck check) {
         String encode() { return JSON.toJson(this); }
         static RouteCheckRequest decode(String value) { return JSON.fromJson(value, RouteCheckRequest.class); }
+    }
+
+    record ShipPlacement(String template, String dock, long revision, String destination, String prefix) {
+        String encode() { return JSON.toJson(this); }
+        static ShipPlacement decode(String value) {
+            try {
+                var request = JSON.fromJson(value, ShipPlacement.class);
+                if (request == null || request.template == null || request.dock == null
+                        || request.destination == null || request.prefix == null) {
+                    throw new IllegalArgumentException("Choose a ship template and dock Region.");
+                }
+                return request;
+            } catch (com.google.gson.JsonParseException invalid) {
+                throw new IllegalArgumentException("Invalid ship placement request.", invalid);
+            }
+        }
     }
 
     enum RouteCheckStatus { WAITING, PASSED, BLOCKED }
@@ -130,12 +147,14 @@ final class JourneyUi {
     }
 
     record Editor(UUID token, String revision, String config, List<Site> sites, String notice, boolean editable,
-                  List<DiscoveryChoice> discoveryChoices, List<LoreBook> books, Section section, Pirates pirates) {
+                  List<DiscoveryChoice> discoveryChoices, List<LoreBook> books, Section section, Pirates pirates,
+                  List<String> shipTemplates) {
         Editor {
             discoveryChoices = discoveryChoices == null ? List.of() : List.copyOf(discoveryChoices);
             books = books == null ? List.of() : List.copyOf(books);
             section = section == null ? Section.EXPEDITION : section;
             pirates = pirates == null ? new Pirates("", "", false, List.of(), List.of(), List.of()) : pirates;
+            shipTemplates = shipTemplates == null ? List.of() : List.copyOf(shipTemplates);
         }
     }
 

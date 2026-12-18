@@ -47,6 +47,8 @@ final class JourneyEditorScreen extends Screen implements CompanionSetupScreen {
     private boolean islandNotes;
     private RoutePane routePane = RoutePane.ROUTE;
     private ShipPane shipPane = ShipPane.SHIP;
+    private String templateId = "", captureId = "", templateDestination = "", fixturePrefix = "ship";
+    private JourneyUi.Site templateDock;
     private PiratePane piratePane = PiratePane.SHIP;
     private boolean addingCost;
     private String notice = "";
@@ -75,11 +77,13 @@ final class JourneyEditorScreen extends Screen implements CompanionSetupScreen {
 
     void update(JourneyUi.Editor update) {
         if (!update.token().equals(state.token())) return;
+        boolean configurationChanged = !update.revision().equals(state.revision()) && !update.config().isBlank();
         state = update;
         pending = false;
         pendingTicks = 0;
-        if (update.section().savedNotice().equals(update.notice())) draft = Draft.read(update.config());
-        if (!update.notice().isBlank()) notice = update.notice();
+        if (configurationChanged || update.section().savedNotice().equals(update.notice())) draft = Draft.read(update.config());
+        if (!state.shipTemplates().contains(templateId)) templateId = "";
+        if (!update.notice().isBlank() || shipPane == ShipPane.TEMPLATES) notice = update.notice();
         clearAndInit();
     }
 
@@ -119,12 +123,15 @@ final class JourneyEditorScreen extends Screen implements CompanionSetupScreen {
     }
 
     private void addShipTabs(int panel, int left, int top) {
-        int tabWidth = (panel - 2) / 2;
-        sectionTab(ShipPane.SHIP.label, left, top + 23, tabWidth, shipPane == ShipPane.SHIP,
-                () -> { shipPane = ShipPane.SHIP; sidebarOffset = 0; clearAndInit(); });
-        sectionTab(ShipPane.COMPONENTS.label, left + tabWidth + 2, top + 23, panel - tabWidth - 2,
-                shipPane == ShipPane.COMPONENTS,
-                () -> { shipPane = ShipPane.COMPONENTS; sidebarOffset = 0; clearAndInit(); });
+        ShipPane[] panes = ShipPane.values();
+        int tabX = left;
+        for (int index = 0; index < panes.length; index++) {
+            ShipPane pane = panes[index];
+            int tabWidth = index == panes.length - 1 ? left + panel - tabX : (panel - 4) / panes.length;
+            sectionTab(pane.label, tabX, top + 23, tabWidth, shipPane == pane,
+                    () -> { shipPane = pane; sidebarOffset = 0; clearAndInit(); });
+            tabX += tabWidth + 2;
+        }
     }
 
     private void addPirateTabs(int panel, int left, int top) {
@@ -166,6 +173,10 @@ final class JourneyEditorScreen extends Screen implements CompanionSetupScreen {
     }
 
     private void addSidebar(int x, int y, int width, int height) {
+        if (page == Page.VESSEL && shipPane == ShipPane.TEMPLATES) {
+            templateSidebar(x, y, width, height);
+            return;
+        }
         List<String> entries = sidebarEntries();
         int rowsTop = y;
         if (page != Page.RULES && page != Page.PIRATE_SHIP && page != Page.FINALE) {
@@ -792,6 +803,10 @@ final class JourneyEditorScreen extends Screen implements CompanionSetupScreen {
     }
 
     private void ship(int x, int y, int width) {
+        if (shipPane == ShipPane.TEMPLATES) {
+            shipTemplates(x, y, width);
+            return;
+        }
         if (shipPane == ShipPane.COMPONENTS) {
             readiness(x, y, width);
             return;
@@ -823,6 +838,78 @@ final class JourneyEditorScreen extends Screen implements CompanionSetupScreen {
             fieldLabels.add(new FieldLabel("Ship respawn Point: " + respawnPoint.id(), x, y + 5, width));
             button("Remove respawn Point", x, y + 24, width, () -> { value.respawnPoints.remove(point); vesselEntry = Math.max(0, vesselEntry - 1); clearAndInit(); }, editable());
         }
+    }
+
+    private void templateSidebar(int x, int y, int width, int height) {
+        var capture = button("Capture current ship", x, y, width, () -> {
+            templateId = ""; notice = ""; clearAndInit();
+        });
+        if (templateId.isEmpty()) markSelected(capture);
+        button("Refresh templates", x, y + 22, width, () -> sendTemplate(JourneyUi.Action.REFRESH, ""));
+        addList(x, y + 44, width, height - 44, state.shipTemplates(), sidebarOffset,
+                state.shipTemplates().indexOf(templateId), true,
+                index -> { templateId = state.shipTemplates().get(index); notice = ""; },
+                offset -> sidebarOffset = offset, index -> state.shipTemplates().get(index));
+    }
+
+    private void shipTemplates(int x, int y, int width) {
+        if (templateId.isEmpty()) {
+            if (draft.vessel == null) {
+                fieldLabels.add(new FieldLabel("Register and save a ship to capture it. Select a saved template to place a ship.", x, y + 5, width, true));
+                fieldLabels.add(new FieldLabel(notice, x, y + 45, width, true));
+                return;
+            }
+            input(x, y, width, "Template ID", captureId, 129, value -> captureId = value);
+            button("Capture ship template", x, y + 28, width, () -> sendTemplate(JourneyUi.Action.CAPTURE_SHIP, captureId.trim()));
+            fieldLabels.add(new FieldLabel("Exported to world/chronicle/journey-ship-templates/ on the server. Includes hull and fixtures with empty inventories.", x, y + 52, width, true));
+            fieldLabels.add(new FieldLabel(notice, x, y + 86, width, true));
+            return;
+        }
+        fieldLabels.add(new FieldLabel("Template: " + templateId, x, y + 3, width));
+        button("Dock Region: " + (templateDock == null ? "Choose Region" : templateDock.id()), x, y + 16, width, () ->
+                pickSite(JourneyUi.SiteKind.REGION, site -> { templateDock = site; templateDestination = ""; notice = ""; }));
+        button("Initial island: " + islandLabel(templateDestination), x, y + 38, width, this::chooseTemplateDestination, templateDock != null);
+        input(x, y + 60, width, "Fixture ID prefix", fixturePrefix, 41, value -> fixturePrefix = value);
+        int half = (width - 4) / 2;
+        button("Preview fit", x, y + 87, half, () -> submitPlacement(JourneyUi.Action.PREVIEW_SHIP), templateDock != null);
+        button("Place and register", x + half + 4, y + 87, width - half - 4, () -> submitPlacement(JourneyUi.Action.PLACE_SHIP),
+                templateDock != null && !templateDestination.isBlank() && draft.vessel == null);
+        String message = draft.vessel != null ? notice + " Placement requires an expedition without a registered ship." : notice;
+        fieldLabels.add(new FieldLabel(message, x, y + 111, width, true));
+    }
+
+    private void chooseTemplateDestination() {
+        if (templateDock == null) return;
+        var choices = draft.destinations.stream()
+                .filter(island -> island.dimension.equals(templateDock.dimension()) && !draft.bookClues.containsValue(island.id))
+                .map(island -> new PickerChoice<>(island.id, island.label, island.id)).toList();
+        if (choices.isEmpty()) { notice = "Set up a visible island in the dock Region's world first."; clearAndInit(); return; }
+        client.setScreen(new ChoicePicker<>("Choose initial island", "Filter by island", choices, id -> { templateDestination = id; notice = ""; }));
+    }
+
+    private void submitPlacement(JourneyUi.Action action) {
+        if (templateDock == null) return;
+        var placement = new JourneyUi.ShipPlacement(templateId, templateDock.id(), templateDock.revision(), templateDestination, fixturePrefix.trim());
+        sendTemplate(action, placement.encode());
+    }
+
+    private void sendTemplate(JourneyUi.Action action, String value) {
+        if (pending || !editable()) return;
+        try {
+            if (action != JourneyUi.Action.REFRESH && !draft.encode().equals(Draft.read(state.config()).encode())) {
+                throw new IllegalStateException("Save your ship setup changes before using templates.");
+            }
+            if (action == JourneyUi.Action.CAPTURE_SHIP && !AuthoringSite.ID.matcher(value).matches()) {
+                throw new IllegalArgumentException("Enter a valid template ID using lowercase letters, digits and underscores.");
+            }
+            pending = true;
+            pendingTicks = 0;
+            notice = "Working with ship templates…";
+            JourneyClient.send(action, state.token(), value);
+        } catch (IllegalArgumentException | IllegalStateException invalid) {
+            notice = invalid.getMessage();
+        }
+        clearAndInit();
     }
 
     private void pirateSetup(int x, int y, int width) {
@@ -1290,7 +1377,9 @@ final class JourneyEditorScreen extends Screen implements CompanionSetupScreen {
             }
         }
         String text = !notice.isBlank() ? notice : !state.editable() ? "Enable Chronicle editing to save." : "";
-        if (!text.isBlank()) context.drawTextWithShadow(textRenderer, Text.literal(textRenderer.trimToWidth(text, Math.max(1, panel - 165))), left + 160, top + 5, 0xFFFFCC66);
+        if (!text.isBlank() && !(page == Page.VESSEL && shipPane == ShipPane.TEMPLATES)) {
+            context.drawTextWithShadow(textRenderer, Text.literal(textRenderer.trimToWidth(text, Math.max(1, panel - 165))), left + 160, top + 5, 0xFFFFCC66);
+        }
         if (routeCheckArea != null) renderRouteCheck(context, routeCheckArea);
         super.render(context, mouseX, mouseY, delta);
     }
@@ -1419,7 +1508,7 @@ final class JourneyEditorScreen extends Screen implements CompanionSetupScreen {
         RoutePane(String label) { this.label = label; }
     }
     private enum ShipPane {
-        SHIP("Ship"), COMPONENTS("Components");
+        SHIP("Ship"), COMPONENTS("Components"), TEMPLATES("Templates");
         final String label;
         ShipPane(String label) { this.label = label; }
     }
