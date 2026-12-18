@@ -331,6 +331,21 @@ final class JourneyConfigTest {
     }
 
     @Test
+    void returnHarvestPlotsCanBeAuthoredBeforeChoosingAFinalDestination() {
+        var old = decode(withComponents(COMPONENT));
+        assertTrue(old.harvestPlots().isEmpty());
+        String base = new String(old.encode(), StandardCharsets.UTF_8);
+        String plot = "{\"region\":\"dock_wheat\",\"revision\":7}";
+        String withPlots = base.replace("\"schema\":12", "\"schema\":17,\"pirateShip\":null,\"finiteResources\":true,"
+                + "\"finale\":null,\"returnRequired\":false,\"harvestPlots\":[" + plot + "]");
+        var configured = decode(withPlots);
+        assertEquals(java.util.List.of(new JourneyConfig.HarvestPlot("dock_wheat", 7)), configured.harvestPlots());
+        assertNull(configured.finale());
+        assertEquals(configured, JourneyConfig.decode(configured.encode()));
+        assertThrows(IllegalArgumentException.class, () -> decode(withPlots.replace(plot, plot + "," + plot)));
+    }
+
+    @Test
     void readinessSettingsRoundTripAndOlderComponentsRequireExactFullIntegrity() {
         var config = decode(withComponents("{\"label\":\"Deck\",\"blocks\":[{\"x\":0,\"y\":0,\"z\":0,\"block\":\"minecraft:oak_planks\"}]}"));
         var old = config.requiredComponents().getFirst();

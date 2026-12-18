@@ -168,7 +168,7 @@ final class JourneyExpeditionEditor {
             var pirate = PirateShip.validateDesign(server, captured.pirateShip(), previous.pirateShip(), sites);
             captured = new JourneyConfig(captured.destinations(), captured.routes(), captured.requiredComponents(), captured.vessel(),
                     captured.allowAshore(), captured.crewCanDepart(), captured.shipRespawns(), captured.bookClues(), pirate,
-                    captured.finiteResources(), captured.finale(), captured.returnRequired());
+                    captured.finiteResources(), captured.finale(), captured.returnRequired(), captured.harvestPlots());
         }
         var saved = Journey.saveSetup(server, state.revision(), captured);
         return view(server, state.token(), saved, state.section().savedNotice(), state.section());
@@ -182,7 +182,7 @@ final class JourneyExpeditionEditor {
                 section == JourneyUi.Section.VESSEL ? edited.vessel() : previous.vessel(),
                 rules.allowAshore(), rules.crewCanDepart(), rules.shipRespawns(), chart.bookClues(),
                 section == JourneyUi.Section.PIRATES ? edited.pirateShip() : previous.pirateShip(),
-                rules.finiteResources(), chart.finale(), chart.returnRequired());
+                rules.finiteResources(), chart.finale(), chart.returnRequired(), rules.harvestPlots());
     }
 
     private static void validate(JourneyConfig config, Map<String, AuthoringSite> sites, TransferJournal.Prepared evidence,
@@ -201,6 +201,7 @@ final class JourneyExpeditionEditor {
             }
         }
         VesselReadiness.validateConfiguration(config.requiredComponents());
+        ReturnHarvest.validate(config, sites);
         if (config.vessel() == null) {
             if (evidence != null && evidence.leg() != null) throw new IllegalStateException("Keep the traveled vessel registered in this expedition.");
             return;

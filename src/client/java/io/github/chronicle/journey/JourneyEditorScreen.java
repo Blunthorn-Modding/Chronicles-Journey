@@ -40,6 +40,7 @@ final class JourneyEditorScreen extends Screen implements CompanionSetupScreen {
     private int destination, route, cost, component, vesselEntry, pirateEntry, pirateLoot, pirateCannon, rulesEntry, sidebarOffset;
     private int costOffset, discoveryOffset;
     private int finaleOffset;
+    private int harvestPlot, harvestOffset;
     private int noteIndex, noteOffset;
     private int clueBook;
     private List<JourneyUi.LoreBook> clueBooks = List.of();
@@ -936,6 +937,36 @@ final class JourneyEditorScreen extends Screen implements CompanionSetupScreen {
                 button(draft.finiteResources ? "Crops and trees stay depleted" : "Crops and trees regrow normally",
                         x, y, width, () -> { draft.finiteResources = !draft.finiteResources; clearAndInit(); }, editable());
                 fieldLabels.add(new FieldLabel("Applies in all destination worlds and during transit.", x, y + 26, width, true));
+                fieldLabels.add(new FieldLabel("Marked plots ripen once at the final destination of a return voyage.", x, y + 52, width, true));
+                int half = (width - 4) / 2;
+                button("Choose plot Region", x, y + 80, half, () -> pickSite(JourneyUi.SiteKind.REGION, site -> {
+                    var plot = new JourneyConfig.HarvestPlot(site.id(), site.revision());
+                    int existing = draft.harvestPlots.stream().map(JourneyConfig.HarvestPlot::region).toList().indexOf(site.id());
+                    if (existing >= 0) {
+                        draft.harvestPlots.set(existing, plot);
+                        harvestPlot = existing;
+                    } else if (draft.harvestPlots.size() < JourneyConfig.MAX_HARVEST_PLOTS) {
+                        draft.harvestPlots.add(plot);
+                        harvestPlot = draft.harvestPlots.size() - 1;
+                        harvestOffset = harvestPlot;
+                    } else {
+                        notice = "Remove a plot before adding another.";
+                    }
+                }), editable());
+                if (!draft.harvestPlots.isEmpty()) {
+                    harvestPlot = clamp(harvestPlot, draft.harvestPlots.size());
+                    button("Remove plot", x + half + 4, y + 80, width - half - 4, () -> {
+                        draft.harvestPlots.remove(harvestPlot);
+                        clearAndInit();
+                    }, editable());
+                    var labels = draft.harvestPlots.stream().map(plot -> {
+                        boolean current = state.sites().stream().anyMatch(site -> site.kind() == JourneyUi.SiteKind.REGION
+                                && site.id().equals(plot.region()) && site.revision() == plot.revision());
+                        return current ? plot.region() : plot.region() + " (reselect Region)";
+                    }).toList();
+                    addList(x, y + 102, width, footerY() - y - 107, labels, harvestOffset, harvestPlot,
+                            true, index -> harvestPlot = index, offset -> harvestOffset = offset, null);
+                }
             }
             default -> { }
         }
@@ -1409,6 +1440,7 @@ final class JourneyEditorScreen extends Screen implements CompanionSetupScreen {
         boolean crewCanDepart;
         boolean shipRespawns;
         boolean finiteResources;
+        final List<JourneyConfig.HarvestPlot> harvestPlots = new ArrayList<>();
         String finale;
         boolean returnRequired;
         String problem = "";
@@ -1473,6 +1505,7 @@ final class JourneyEditorScreen extends Screen implements CompanionSetupScreen {
             draft.crewCanDepart = config.crewCanDepart();
             draft.shipRespawns = config.shipRespawns();
             draft.finiteResources = config.finiteResources();
+            draft.harvestPlots.addAll(config.harvestPlots());
             draft.finale = config.finale();
             draft.returnRequired = config.returnRequired();
             draft.bookClues.putAll(config.bookClues());
@@ -1510,7 +1543,7 @@ final class JourneyEditorScreen extends Screen implements CompanionSetupScreen {
             PirateShip.Design pirateDesign = pirateShip == null ? null
                     : new PirateShip.Design(pirateShip.region, pirateShip.guards, pirateShip.cannons, pirateShip.capture);
             return new JourneyConfig(islands, paths, required, registration, allowAshore, crewCanDepart, shipRespawns,
-                    bookClues, pirateDesign, finiteResources, finale, returnRequired);
+                    bookClues, pirateDesign, finiteResources, finale, returnRequired, harvestPlots);
         }
 
         private static BlockPosition position(Position position) {

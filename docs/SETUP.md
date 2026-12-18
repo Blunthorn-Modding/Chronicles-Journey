@@ -20,6 +20,12 @@ Select **Game setup → Journey rules → Resource growth**, choose **Crops and 
 
 The block tag `chronicle_journey:finite_growth` lists the plants covered by the rule. A datapack can extend the tag for other crops that use the same growth mechanisms.
 
+### Return harvest
+
+Mark the planted rows of each field as a Core Region. In **Journey rules → Resource growth**, use **Choose plot Region** to add it. Set the expedition to **Return to initial dock required**. The first completed passage to the final destination ripens planted vanilla wheat, carrots, potatoes, and beetroot on farmland in the marked Regions. The crew can harvest and replant before the finale so there is another harvest on the way home. Empty rows stay empty and nearby unmarked crops follow the normal growth rule.
+
+Journey applies this refresh once per campaign, including across restart. Unloaded plots are processed with temporary chunk tickets. The rule only changes crop age.
+
 The left lists support scrolling. Use Core Locations and Regions to mark any new ship fixtures where the ship is currently docked.
 
 In **Routes → Route**, cycle **Danger** through Off, Low, Medium and High. The presets start at 5%, 15% and 35%. Set **Incident chance (%)** to any whole number from 0 to 100. Each direction has its own setting. The navigation table shows the danger tier during review and confirmation. Choose **Crew: Unknown** to hide the tier. The chance stays private for every tier.
@@ -63,7 +69,7 @@ The solo review pack contains one prepared dedicated save under `Journey Review 
 
 ## Configuration file reference
 
-The editors save `world/chronicle/journey.json` in schema 12, schema 13 with a custom pirate ship, schema 14 with finite growth enabled, schema 15 with a final destination, or schema 16 with a required return. Earlier schemas still load, including earlier Event-based routes and notes. Earlier routes keep danger off until configured. Older readiness components require 100% of their recorded block types. Earlier charts get default marker positions and a route distance of 1 wherever those fields were absent. Schema 5 per-traveler bread and schema 5–6 distance × crew bread become pooled food at the same bread-equivalent quantity. To edit the file directly, stop the server. Replace the illustrative dimension keys, site IDs and revisions with those of your map.
+The editors save `world/chronicle/journey.json` in schema 12, schema 13 with a custom pirate ship, schema 14 with finite growth enabled, schema 15 with a final destination, schema 16 with a required return, or schema 17 with return-harvest plots. Earlier schemas still load, including earlier Event-based routes and notes. Earlier routes keep danger off until configured. Older readiness components require 100% of their recorded block types. Earlier charts get default marker positions and a route distance of 1 wherever those fields were absent. Schema 5 per-traveler bread and schema 5–6 distance × crew bread become pooled food at the same bread-equivalent quantity. To edit the file directly, stop the server. Replace the illustrative dimension keys, site IDs and revisions with those of your map.
 
 ```json
 {
@@ -111,6 +117,20 @@ Minecraft can generate terrain in a previously ungenerated chunk. Temporary tick
 ## Vessel registration and supplies
 
 Schema 4 and later can register the vessel at a configured destination in its initial Core Region. On a save with completed older transfers, use a Region matching the last recorded footprint and select the destination where the ship is actually docked. Journey records the departure and arrival destination IDs with each move. Once moved, the journal supplies the current bounds, so you can prepare a return trip without creating another Region. Use a route whose origin is the ship's current destination.
+
+### Export the ship with expedition settings
+
+Pause play and enable Editing. Open Core's **Scenario content**, choose **Chronicle Journey**, then use **Export content**. This includes the configured Journey chart, rules, and reusable ship alongside Core's portable content. Use `/chronicle journey expedition-profile export` after that export to produce a ready-to-install server profile.
+
+Place the exported profile at `config/chronicle/scenario-profile.json` in a fresh dedicated server with Journey and Core installed. Use the expedition editor to attach the chart and crop plots to Core Points and Regions on the receiving map, and prepare an empty Region at the initial dock for the embedded `expedition_ship` template. The same template preview and placement workflow applies to that ship. Set up any map-bound pirate design in Core Regions on the receiving map.
+
+### Share a reusable ship on its own
+
+Pause play and enable Editing. Use `/chronicle journey ship-template capture wayfarer` to capture the registered hull, supply sites, components, and respawn Points. Share the file under `world/chronicle/journey-ship-templates/wayfarer.json`. Templates start with empty inventories. After placing a ship, provision its stores and assign any player-role respawn bindings to the newly registered Points.
+
+On the receiving server, put the file in the same folder and configure the starting destination in Journey. Mark an empty Core Region with the hull's dimensions above that dock. As an operator with Editing enabled, use `/chronicle journey ship-template preview wayfarer my_dock`. Then use `/chronicle journey ship-template place wayfarer my_dock sky_dock starter` to place and register it in an expedition without a registered ship or saved voyages. The last argument prefixes the new Core fixture IDs. If placement is interrupted, repeat the same command after resolving any reported conflict.
+
+Mods and datapacks can provide the same template as `data/<namespace>/journey/ships/<id>.json`. Use the template's namespaced ID in quotes when previewing or placing it. Journey can load starter ships through this path when their builds are provided.
 
 Vanilla standing, wall and hanging signs travel with the ship, including both faces, color, glow and wax. Include the deck, wall or ceiling holding the sign in the vessel Region. A wall-hanging sign chain needs a mount at one end inside the same Region.
 

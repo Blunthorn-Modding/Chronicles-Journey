@@ -70,7 +70,8 @@ public final class Journey implements ModInitializer {
     public void onInitialize() {
         JourneyUi.register();
         PirateCannon.register();
-        if (PackagedScenarios.selected().filter(SCENARIO::equals).isEmpty()) return;
+        JourneyScenarioContent.register(SCENARIO);
+        if (!mechanicsEnabled()) return;
         if (!ResourceManagerHelper.registerBuiltinResourcePack(Identifier.of("chronicle_journey", "transit"),
                 FabricLoader.getInstance().getModContainer("chronicle_journey").orElseThrow(), ResourcePackActivationType.ALWAYS_ENABLED)) {
             throw new IllegalStateException("The bundled Journey transit datapack is missing.");
@@ -78,7 +79,12 @@ public final class Journey implements ModInitializer {
         PirateTemplates.register();
         JourneyNavigation.register();
         JourneyTravelEvents.register();
-        ServerTickEvents.END_SERVER_TICK.register(server -> JourneyTransit.tick(server, JOURNALS.get(server)));
+        ReturnHarvest.register();
+        ServerTickEvents.END_SERVER_TICK.register(server -> {
+            var journal = JOURNALS.get(server);
+            JourneyTransit.tick(server, journal);
+            ReturnHarvest.tick(server, journal);
+        });
         CampaignRuntimeLifecycle.onLoad(Journey::load);
         CampaignRuntimeLifecycle.onClose(server -> {
             SETUPS.remove(server);
@@ -86,6 +92,7 @@ public final class Journey implements ModInitializer {
             CLUE_PROGRESS.remove(server);
             ADMISSION_HOLDS.remove(server);
             DockChunks.close(server);
+            ReturnHarvest.close(server);
             JourneyTransit.clear(server);
             StormDebris.clear(server);
             PirateRaid.clear(server);
@@ -110,12 +117,18 @@ public final class Journey implements ModInitializer {
                             .then(argument("region", StringArgumentType.string()).executes(context ->
                             boarding(context.getSource(), StringArgumentType.getString(context, "region")))))
                     .then(literal("inspect").requires(Journey::operator).then(captureArguments(Capture.INSPECT)))
+                    .then(ShipTemplates.commands())
+                    .then(JourneyScenarioContent.commands(SCENARIO))
                     .then(literal("passage").requires(Journey::operator).then(literal("prepare").then(captureArguments(Capture.PASSAGE)))
                             .then(literal("confirm").then(argument("id", UuidArgumentType.uuid()).executes(context ->
                                     confirmPassage(context.getSource(), UuidArgumentType.getUuid(context, "id"))))))
                     .then(transfer)));
         });
         JourneyExpeditionEditor.register(Journey::status);
+    }
+
+    static boolean mechanicsEnabled() {
+        return PackagedScenarios.mechanicsFor(SCENARIO, JourneyScenarioContent.MECHANICS);
     }
 
     private static int showRoutes(ServerCommandSource source) {
@@ -335,6 +348,7 @@ public final class Journey implements ModInitializer {
     static TransferJournal.Prepared prepare(MinecraftServer server, TransferJournal journal, Setup setup, JourneyConfig.Route route, VesselSupplies.Quote supplies,
                                              List<Integer> stores, PassengerManifest passengers) throws IOException {
         JourneyTravelEvents.publishCompleted(server, journal.current());
+        ReturnHarvest.observeArrival(server, journal.current());
         var leg = setup.config().vessel() == null ? null : new TransferJournal.Leg(route.from(), route.to());
         var voyage = passengers == null ? null : setup.config().returnVoyage();
         return journal.prepare(route.id(), setup.configHash(), supplies.evidence(), stores, passengers, leg,
@@ -437,6 +451,7 @@ public final class Journey implements ModInitializer {
         server.getPlayerManager().saveAllPlayerData();
         PassengerTravel.requireSaved(server, passengers, draft.source().bounds());
         JourneyTravelEvents.prepare(server, draft);
+        ReturnHarvest.prepare(server, requireSetup(server).config(), draft);
         var id = draft.id();
         draft = journal.commit(id, live, verified.danger(), transit, raider);
         VesselTransfer.reserve(server, draft);
@@ -593,6 +608,7 @@ public final class Journey implements ModInitializer {
 
     private static void load(MinecraftServer server) {
         var directory = server.getSavePath(WorldSavePath.ROOT).resolve("chronicle");
+        ReturnHarvest.load(server);
         try {
             CLUE_PROGRESS.put(server, BookClueProgress.open(directory.resolve("journey-clues.json")));
         } catch (IOException failure) {
@@ -610,6 +626,13 @@ public final class Journey implements ModInitializer {
         var storage = new AtomicDataFile(path, JourneyConfig.MAX_BYTES);
         try {
             byte[] data = storage.load();
+            if (data == null) {
+                var imported = JourneyScenarioContent.initialSettings();
+                if (imported != null) {
+                    data = imported.encode();
+                    storage.save(data);
+                }
+            }
             if (data == null) {
                 SETUPS.put(server, new Setup(null, "", "Open the expedition editor in Game setup to create a chart.", storage));
                 return;

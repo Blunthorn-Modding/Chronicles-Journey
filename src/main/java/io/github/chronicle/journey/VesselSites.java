@@ -30,8 +30,8 @@ final class VesselSites {
                                  TransferJournal.Prepared evidence) {
         var vessel = draft.vessel();
         if (vessel == null) {
-            if (draft.shipRespawns() || draft.requiredComponents().stream().anyMatch(component -> component.region() != null)) {
-                throw new IllegalArgumentException("Choose a ship Region before adding ship fixtures or respawns.");
+            if (draft.requiredComponents().stream().anyMatch(component -> component.region() != null)) {
+                throw new IllegalArgumentException("Choose a ship Region before adding ship fixtures.");
             }
             return draft;
         }
@@ -92,7 +92,7 @@ final class VesselSites {
                 vessel.stores(), chests, points);
         var result = new JourneyConfig(draft.destinations(), draft.routes(), components, registered,
                 draft.allowAshore(), draft.crewCanDepart(), draft.shipRespawns(), draft.bookClues(), draft.pirateShip(), draft.finiteResources(),
-                draft.finale(), draft.returnRequired());
+                draft.finale(), draft.returnRequired(), draft.harvestPlots());
         storeCells(sites, registered, bounds);
         return result;
     }

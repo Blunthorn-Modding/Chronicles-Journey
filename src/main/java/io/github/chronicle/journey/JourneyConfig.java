@@ -24,7 +24,7 @@ import java.util.Set;
 /** Authored expedition definitions. Live vessel state belongs to the transfer journal. */
 record JourneyConfig(Map<String, Destination> destinations, List<Route> routes, List<Component> requiredComponents,
                      Vessel vessel, boolean allowAshore, boolean crewCanDepart, boolean shipRespawns,
-                     Map<String, String> bookClues, PirateShip.Design pirateShip, boolean finiteResources, String finale, boolean returnRequired) {
+                     Map<String, String> bookClues, PirateShip.Design pirateShip, boolean finiteResources, String finale, boolean returnRequired, List<HarvestPlot> harvestPlots) {
     static final int MAX_BYTES = 128 * 1024;
     /** Reserved route-cost selector for ordinary consumable food. */
     static final String FOOD_POOL = "#c:foods";
@@ -34,12 +34,26 @@ record JourneyConfig(Map<String, Destination> destinations, List<Route> routes, 
     static final int MAX_DESTINATION_NOTES = 8;
     static final int MAX_NOTE_TITLE = 48;
     static final int MAX_NOTE_TEXT = 240;
+    static final int MAX_HARVEST_PLOTS = 24;
 
     JourneyConfig {
         destinations = Collections.unmodifiableMap(new LinkedHashMap<>(destinations));
         routes = List.copyOf(routes);
         requiredComponents = List.copyOf(requiredComponents);
         bookClues = Collections.unmodifiableMap(new LinkedHashMap<>(bookClues));
+        harvestPlots = List.copyOf(harvestPlots);
+        if (harvestPlots.size() > MAX_HARVEST_PLOTS
+                || harvestPlots.stream().map(HarvestPlot::region).distinct().count() != harvestPlots.size()) {
+            throw new IllegalArgumentException("Choose up to 24 different Regions for the return harvest.");
+        }
+    }
+
+    JourneyConfig(Map<String, Destination> destinations, List<Route> routes, List<Component> requiredComponents,
+                  Vessel vessel, boolean allowAshore, boolean crewCanDepart, boolean shipRespawns,
+                  Map<String, String> bookClues, PirateShip.Design pirateShip, boolean finiteResources, String finale,
+                  boolean returnRequired) {
+        this(destinations, routes, requiredComponents, vessel, allowAshore, crewCanDepart, shipRespawns, bookClues,
+                pirateShip, finiteResources, finale, returnRequired, List.of());
     }
 
     JourneyConfig(Map<String, Destination> destinations, List<Route> routes, List<Component> requiredComponents,
@@ -130,6 +144,8 @@ record JourneyConfig(Map<String, Destination> destinations, List<Route> routes, 
         Attachment(String id, long revision) { this(id, revision, null); }
     }
 
+    record HarvestPlot(String region, long revision) {}
+
     record Vessel(String name, String initialDestination, String region, long regionRevision, List<BlockPosition> stores,
                   List<Attachment> chests, List<Attachment> respawnPoints) {
         static final int MAX_STORES = 16;
@@ -162,7 +178,7 @@ record JourneyConfig(Map<String, Destination> destinations, List<Route> routes, 
         try { text = StandardCharsets.UTF_8.newDecoder().decode(ByteBuffer.wrap(bytes)).toString(); }
         catch (CharacterCodingException badEncoding) { throw new IllegalArgumentException("Journey configuration must be UTF-8.", badEncoding); }
         JsonObject json = BookConfig.strictObject(text);
-        int schema = (int) integer(json.get("schema"), "schema", 1, 16);
+        int schema = (int) integer(json.get("schema"), "schema", 1, 17);
         boolean editor = schema >= 5;
         JsonObject root = switch (schema) {
             case 1 -> object(json, "configuration", "schema", "destinations", "routes");
@@ -174,6 +190,7 @@ record JourneyConfig(Map<String, Destination> destinations, List<Route> routes, 
             case 14 -> object(json, "configuration", "schema", "destinations", "routes", "requiredComponents", "vessel", "allowAshore", "crewCanDepart", "shipRespawns", "bookClues", "pirateShip", "finiteResources");
             case 15 -> object(json, "configuration", "schema", "destinations", "routes", "requiredComponents", "vessel", "allowAshore", "crewCanDepart", "shipRespawns", "bookClues", "pirateShip", "finiteResources", "finale");
             case 16 -> object(json, "configuration", "schema", "destinations", "routes", "requiredComponents", "vessel", "allowAshore", "crewCanDepart", "shipRespawns", "bookClues", "pirateShip", "finiteResources", "finale", "returnRequired");
+            case 17 -> object(json, "configuration", "schema", "destinations", "routes", "requiredComponents", "vessel", "allowAshore", "crewCanDepart", "shipRespawns", "bookClues", "pirateShip", "finiteResources", "finale", "returnRequired", "harvestPlots");
             default -> object(json, "configuration", "schema", "destinations", "routes", "requiredComponents");
         };
 
@@ -215,12 +232,21 @@ record JourneyConfig(Map<String, Destination> destinations, List<Route> routes, 
                     gated ? discovery(row.get("discovery")) : null, schema >= 12 ? danger(row.get("danger")) : null));
         }
         Vessel vessel = schema == 4 ? vessel(root.get("vessel"), destinations, schema) : editor ? nullableVessel(root.get("vessel"), destinations, schema) : null;
-        String finale = schema >= 15 ? siteId(root, "finale") : null;
+        String finale = schema >= 15 && (schema < 17 || !root.get("finale").isJsonNull()) ? siteId(root, "finale") : null;
         if (finale != null && !destinations.containsKey(finale)) throw new IllegalArgumentException("Choose a configured island for the final destination.");
+        boolean returnRequired = schema >= 16 && bool(root, "returnRequired");
+        if (returnRequired && finale == null) throw new IllegalArgumentException("Choose a final destination before requiring a return.");
+        var plots = new ArrayList<HarvestPlot>();
+        if (schema >= 17) {
+            for (var entry : array(root, "harvestPlots", MAX_HARVEST_PLOTS)) {
+                var row = object(entry, "return harvest plot", "region", "revision");
+                plots.add(new HarvestPlot(siteId(row, "region"), integer(row.get("revision"), "revision", 1, Long.MAX_VALUE)));
+            }
+        }
         return new JourneyConfig(destinations, routes, schema == 1 ? List.of() : components(root, schema), vessel,
                 editor ? bool(root, "allowAshore") : true, editor && bool(root, "crewCanDepart"), schema >= 8 && bool(root, "shipRespawns"),
                 schema >= 10 ? bookClues(root, destinations, vessel) : Map.of(), schema >= 13 ? pirateShip(root.get("pirateShip")) : null,
-                schema >= 14 && bool(root, "finiteResources"), finale, schema >= 16 && bool(root, "returnRequired"));
+                schema >= 14 && bool(root, "finiteResources"), finale, returnRequired, plots);
     }
 
     private static Map<String, String> bookClues(JsonObject root, Map<String, Destination> destinations, Vessel vessel) {
@@ -241,7 +267,7 @@ record JourneyConfig(Map<String, Destination> destinations, List<Route> routes, 
 
     byte[] encode() {
         var root = new JsonObject();
-        int schema = finale != null ? (returnRequired ? 16 : 15) : finiteResources ? 14 : pirateShip == null ? 12 : 13;
+        int schema = !harvestPlots.isEmpty() ? 17 : finale != null ? (returnRequired ? 16 : 15) : finiteResources ? 14 : pirateShip == null ? 12 : 13;
         root.addProperty("schema", schema);
         var destinationsJson = new JsonArray();
         for (Destination destination : destinations.values()) {
@@ -309,7 +335,18 @@ record JourneyConfig(Map<String, Destination> destinations, List<Route> routes, 
             root.addProperty("finiteResources", finiteResources);
         }
         if (finale != null) root.addProperty("finale", finale);
-        if (schema >= 16) root.addProperty("returnRequired", true);
+        else if (schema >= 17) root.add("finale", JsonNull.INSTANCE);
+        if (schema >= 16) root.addProperty("returnRequired", returnRequired);
+        if (schema >= 17) {
+            var plots = new JsonArray();
+            for (var plot : harvestPlots) {
+                var row = new JsonObject();
+                row.addProperty("region", plot.region());
+                row.addProperty("revision", plot.revision());
+                plots.add(row);
+            }
+            root.add("harvestPlots", plots);
+        }
         byte[] encoded = root.toString().getBytes(StandardCharsets.UTF_8);
         if (encoded.length > MAX_BYTES) throw new IllegalStateException("Journey configuration exceeds 131,072 bytes.");
         return encoded;
@@ -447,7 +484,7 @@ record JourneyConfig(Map<String, Destination> destinations, List<Route> routes, 
         for (JsonElement entry : array(root, "requiredComponents", 16)) {
             JsonObject row = switch (schema) {
                 case 8, 9, 10 -> object(entry, "required component", "label", "blocks", "region");
-                case 11, 12, 13, 14, 15, 16 -> object(entry, "required component", "label", "blocks", "region", "minimumPercent", "replacementTag");
+                case 11, 12, 13, 14, 15, 16, 17 -> object(entry, "required component", "label", "blocks", "region", "minimumPercent", "replacementTag");
                 default -> object(entry, "required component", "label", "blocks");
             };
             String label = string(row, "label", 80);
