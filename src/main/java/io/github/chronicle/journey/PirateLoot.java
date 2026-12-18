@@ -3,6 +3,7 @@ package io.github.chronicle.journey;
 import com.mojang.serialization.JsonOps;
 import io.github.chronicle.core.areas.AreaSnapshot;
 import io.github.chronicle.core.loot.LootRoller;
+import io.github.chronicle.core.loot.LootEntry;
 import io.github.chronicle.core.loot.LootType;
 import io.github.chronicle.core.server.ChestAuthoring;
 import io.github.chronicle.core.server.TypedChestLoot;
@@ -63,16 +64,10 @@ final class PirateLoot {
     }
 
     private static NbtList roll(MinecraftServer server, LootType table, Random random) {
-        var jsonOps = RegistryOps.of(JsonOps.INSTANCE, server.getRegistryManager());
         var nbtOps = RegistryOps.of(NbtOps.INSTANCE, server.getRegistryManager());
         var rewards = new ArrayList<ItemStack>();
         for (var selected : LootRoller.roll(table, random)) {
-            var json = new com.google.gson.JsonObject();
-            json.addProperty("id", selected.entry().item());
-            json.addProperty("count", 1);
-            var components = com.google.gson.JsonParser.parseString(selected.entry().componentsJson()).getAsJsonObject();
-            if (!components.isEmpty()) json.add("components", components);
-            var template = ItemStack.CODEC.parse(jsonOps, json).getOrThrow();
+            var template = templateStack(server, selected.entry());
             for (int remaining = selected.count(); remaining > 0;) {
                 int count = Math.min(remaining, template.getMaxCount());
                 if (rewards.size() == 27) throw new IllegalStateException("Pirate loot table " + table.label() + " exceeds 27 slots.");
@@ -93,5 +88,25 @@ final class PirateLoot {
             items.add(encoded);
         }
         return items;
+    }
+
+    static void validateTable(MinecraftServer server, LootType table) {
+        var nbtOps = RegistryOps.of(NbtOps.INSTANCE, server.getRegistryManager());
+        for (var entry : table.entries()) {
+            var stack = templateStack(server,entry);
+            if (stack.isEmpty() || ItemStack.CODEC.encodeStart(nbtOps, stack).getOrThrow().toString().contains("chronicle_book")) {
+                throw new IllegalArgumentException("Pirate loot table " + table.label() + " needs ordinary items.");
+            }
+        }
+    }
+
+    private static ItemStack templateStack(MinecraftServer server, LootEntry entry) {
+        var jsonOps = RegistryOps.of(JsonOps.INSTANCE, server.getRegistryManager());
+        var json = new com.google.gson.JsonObject();
+        json.addProperty("id", entry.item());
+        json.addProperty("count", 1);
+        var components = com.google.gson.JsonParser.parseString(entry.componentsJson()).getAsJsonObject();
+        if (!components.isEmpty()) json.add("components", components);
+        return ItemStack.CODEC.parse(jsonOps, json).getOrThrow();
     }
 }

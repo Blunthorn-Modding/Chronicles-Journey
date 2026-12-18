@@ -228,8 +228,11 @@ public final class ShipTemplates {
 
     /** Lists portable files, bundled data-pack templates and a scenario's embedded ship. */
     static List<String> catalog(MinecraftServer server) throws IOException {
+        return catalog(server, templateFolder(server), "journey/ships", JourneyScenarioContent.profileTemplate() == null ? null : JourneyScenarioContent.SHIP_ID);
+    }
+
+    static List<String> catalog(MinecraftServer server, Path folder, String resourceFolder, String embeddedId) throws IOException {
         var ids = new TreeSet<String>();
-        Path folder = templateFolder(server);
         if (Files.isDirectory(folder, LinkOption.NOFOLLOW_LINKS)) {
             try (var files = Files.find(folder, 2, (path, attributes) -> attributes.isRegularFile()
                     && path.getFileName().toString().endsWith(".json"))) {
@@ -242,13 +245,13 @@ public final class ShipTemplates {
                 throw unavailable.getCause();
             }
         }
-        String directory = "journey/ships/";
-        for (var resource : server.getResourceManager().findResources("journey/ships", id -> id.getPath().endsWith(".json")).keySet()) {
+        String directory = resourceFolder + "/";
+        for (var resource : server.getResourceManager().findResources(resourceFolder, id -> id.getPath().endsWith(".json")).keySet()) {
             String path = resource.getPath();
             String id = resource.getNamespace() + ":" + path.substring(directory.length(), path.length() - 5);
             if (AuthoringSite.ID.matcher(id).matches()) ids.add(id);
         }
-        if (JourneyScenarioContent.profileTemplate() != null) ids.add(JourneyScenarioContent.SHIP_ID);
+        if (embeddedId != null) ids.add(embeddedId);
         return List.copyOf(ids);
     }
 
@@ -274,7 +277,7 @@ public final class ShipTemplates {
         return template;
     }
 
-    private static Identifier templateIdentifier(String id) {
+    static Identifier templateIdentifier(String id) {
         return Identifier.of(id.contains(":") ? id : "chronicle_journey:" + id);
     }
 
@@ -363,7 +366,7 @@ public final class ShipTemplates {
                 new BlockPosition(bounds.sizeX() - 1, bounds.sizeY() - 1, bounds.sizeZ() - 1));
         return new AreaSnapshot(normalized, List.copyOf(palette.keySet()), indices, entities);
     }
-    private static AreaCell sanitize(AreaCell cell) {
+    static AreaCell sanitize(AreaCell cell) {
         if (cell.blockEntityNbt() == null) return cell;
         var nbt = VesselInspection.readBlockEntity(cell, BlockPos.ORIGIN);
         for (String key : List.of("Items", "LootTable", "LootTableSeed", "Book", "BookItem", "Page",
@@ -446,25 +449,29 @@ public final class ShipTemplates {
     private static BlockPosition absolute(BlockPosition origin, BlockPosition relative) {
         return new BlockPosition(origin.x() + relative.x(), origin.y() + relative.y(), origin.z() + relative.z());
     }
-    private static void requireShape(AreaBounds source, AreaBounds target) {
+    static void requireShape(AreaBounds source, AreaBounds target) {
         if (source.sizeX() != target.sizeX() || source.sizeY() != target.sizeY() || source.sizeZ() != target.sizeZ()) {
             throw new IllegalArgumentException("Choose a dock Region measuring " + source.sizeX() + " x " + source.sizeY() + " x " + source.sizeZ() + " blocks (X, Y, Z).");
         }
     }
     private static List<CellWrite> prepareWrites(MinecraftServer server, Template template, AreaBounds target, boolean resume) {
-        requireShape(template.snapshot().bounds(), target);
+        VesselTransfer.requireUnbound(server, target, target);
+        return prepareWrites(server, template.snapshot(), target, resume, true);
+    }
+    static List<CellWrite> prepareWrites(MinecraftServer server, AreaSnapshot snapshot, AreaBounds target, boolean resume, boolean crew) {
+        requireShape(snapshot.bounds(), target);
         var world = VesselInspection.loadedWorld(server, target);
         VesselInspection.requireVacantOfEntities(world, target, "Dock Region");
-        VesselTransfer.requireUnbound(server, target, target);
         AreaWorldPolicies.validate(server, target);
         var writes = new ArrayList<CellWrite>();
         boolean hasTable = false;
         for (int i = 0; i < target.cells(); i++) {
             BlockPos pos = VesselTransfer.position(target, i);
-            var cell = template.snapshot().cell(i);
+            var cell = snapshot.cell(i);
             var expected = VesselTransfer.decode(server, cell);
             hasTable |= expected.isOf(Blocks.CARTOGRAPHY_TABLE);
-            if (!VesselTransfer.supported(expected) || expected.hasBlockEntity() != (cell.blockEntityNbt() != null)) {
+            if (!(crew ? VesselTransfer.supported(expected) : PiratePortableTemplates.supported(expected))
+                    || expected.hasBlockEntity() != (cell.blockEntityNbt() != null)) {
                 throw new IllegalArgumentException("Unsupported ship block at " + pos.toShortString() + ".");
             }
             var live = world.getBlockState(pos);
@@ -480,7 +487,7 @@ public final class ShipTemplates {
             AreaWorldPolicies.validateCell(world, pos, before, normalized);
             writes.add(new CellWrite(pos, normalized));
         }
-        if (!hasTable) throw new IllegalArgumentException("Place a navigation table in the ship before capturing a reusable template.");
+        if (crew && !hasTable) throw new IllegalArgumentException("Place a navigation table in the ship before capturing a reusable template.");
         return writes;
     }
 
@@ -497,7 +504,7 @@ public final class ShipTemplates {
         return live == null ? data == null : live.createNbtWithIdentifyingData(server.getRegistryManager()).equals(data);
     }
 
-    private record CellWrite(BlockPos position, AreaCell cell) {}
+    record CellWrite(BlockPos position, AreaCell cell) {}
 
     private static AtomicDataFile storage(MinecraftServer server, String id) {
         if (!AuthoringSite.ID.matcher(id).matches()) throw new IllegalArgumentException("Template ID is invalid.");
@@ -509,7 +516,7 @@ public final class ShipTemplates {
     private static AtomicDataFile intentStorage(MinecraftServer server) {
         return new AtomicDataFile(server.getSavePath(WorldSavePath.ROOT).resolve("chronicle").resolve("journey-ship-install.json"), 4096);
     }
-    private static boolean sameFixture(AuthoringSite actual, AuthoringSite intended) {
+    static boolean sameFixture(AuthoringSite actual, AuthoringSite intended) {
         return switch (actual) {
             case AuthoringSite.Anchor anchor -> intended instanceof AuthoringSite.Anchor target && anchor.dimension().equals(target.dimension()) && anchor.position().equals(target.position()) && anchor.expectedBlock().equals(target.expectedBlock());
             case AuthoringSite.Location point -> intended instanceof AuthoringSite.Location target && point.dimension().equals(target.dimension()) && point.x() == target.x() && point.y() == target.y() && point.z() == target.z() && point.yaw() == target.yaw() && point.pitch() == target.pitch();

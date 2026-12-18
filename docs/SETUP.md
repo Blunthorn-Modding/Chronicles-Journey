@@ -57,6 +57,12 @@ Choose **Pirate waters** to give a route a chance of a pirate stop. Set **Boardi
 
 Raid copies preserve the authored orientation, appear across open air and roll new loot. Use permanent chests for Core Books & Lore deliveries. Each committed raid saves the chosen positions and rolled chest contents. Loot taken before a restart stays taken. A raider with no cannons uses the full boarding timer. Older authoring data remains readable, and existing saved Start states can seed the Region's pirate template.
 
+### Share a reusable pirate ship
+
+With Editing enabled, open **Game setup → Pirate ship → Templates**. Select **Capture published ship**, enter a new template ID, and capture it. Journey exports the published Region snapshot, explicit guard Points and the Core loot-table bindings and definitions. Pirate Cannons are included as blocks and detected automatically. The exported file is in `world/chronicle/journey-pirate-templates/`. Its inventories start empty and the bound loot tables roll fresh supplies for each encounter. Updating the source Region's pirate template changes future captures.
+
+On the receiving server, copy the file into that folder, then refresh Templates. Select it, choose an empty Core build Region with matching dimensions and enter a fixture ID prefix. **Preview fit** checks the Region; **Place and register** builds and selects the imported raider for subsequent encounters, creates its guard Points, and restores its loot bindings. Core reuses identical loot tables and creates missing ones. Resolve conflicting table definitions in Core before placing a template. The previous pirate build remains on the map. Interrupted placements can be retried with the original selections. A mod or datapack can bundle templates at `data/<namespace>/journey/pirate_ships/<id>.json`.
+
 Everyone in the traveling crew sees the boarding timer. When it expires, the cannons stop and the loot barrel closes. The raider stays in place until the crew is aboard their own vessel. Once all active cannons are silenced or the timer ends, use **Continue voyage** at the navigation table to resume the paid passage. The second leg has no additional supply charge. For a guaranteed pirate stop in a test world, set the route’s incident chance to 100%.
 
 Operators can see the countdown. The crew sees an underway message with no duration. The ship continues automatically when every traveler is online and standing safely aboard, the vessel is free of fire and the destination is clear. Journey carries the ship and cargo as they actually are at the end of the storm. The second leg is free and the chart only records the planned destination on arrival.
@@ -122,7 +128,7 @@ Schema 4 and later can register the vessel at a configured destination in its in
 
 Pause play and enable Editing. Open Core's **Scenario content**, choose **Chronicle Journey**, then use **Export content**. This includes the configured Journey chart, rules, and reusable ship alongside Core's portable content. Use `/chronicle journey expedition-profile export` after that export to produce a ready-to-install server profile.
 
-Place the exported profile at `config/chronicle/scenario-profile.json` in a fresh dedicated server with Journey and Core installed. Use the expedition editor to attach the chart and crop plots to Core Points and Regions on the receiving map, and prepare an empty Region at the initial dock for the embedded `expedition_ship` template. The same template preview and placement workflow applies to that ship. Set up any map-bound pirate design in Core Regions on the receiving map.
+Place the exported profile at `config/chronicle/scenario-profile.json` in a fresh dedicated server with Journey and Core installed. Use the expedition editor to attach the chart and crop plots to Core Points and Regions on the receiving map, and prepare an empty Region at the initial dock for the embedded `expedition_ship` template. The Pirate ship Templates tab likewise lists `expedition_pirate_ship` when a custom raider was exported. Place it in its own empty Core build Region. Older profiles retain their original map-bound pirate design settings.
 
 ### Share a reusable ship on its own
 

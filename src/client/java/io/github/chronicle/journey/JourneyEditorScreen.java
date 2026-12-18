@@ -72,6 +72,7 @@ final class JourneyEditorScreen extends Screen implements CompanionSetupScreen {
             case RULES -> Page.RULES;
         };
         this.draft = Draft.read(state.config());
+        if (state.section() == JourneyUi.Section.PIRATES) fixturePrefix = "pirate";
         this.notice = draft.problem.isEmpty() ? state.notice() : draft.problem;
     }
 
@@ -83,7 +84,7 @@ final class JourneyEditorScreen extends Screen implements CompanionSetupScreen {
         pendingTicks = 0;
         if (configurationChanged || update.section().savedNotice().equals(update.notice())) draft = Draft.read(update.config());
         if (!state.shipTemplates().contains(templateId)) templateId = "";
-        if (!update.notice().isBlank() || shipPane == ShipPane.TEMPLATES) notice = update.notice();
+        if (!update.notice().isBlank() || templatePane()) notice = update.notice();
         clearAndInit();
     }
 
@@ -139,7 +140,7 @@ final class JourneyEditorScreen extends Screen implements CompanionSetupScreen {
         int tabX = left;
         for (int index = 0; index < panes.length; index++) {
             PiratePane pane = panes[index];
-            int tabWidth = index == panes.length - 1 ? left + panel - tabX : (panel - 6) / panes.length;
+            int tabWidth = index == panes.length - 1 ? left + panel - tabX : (panel - (panes.length - 1) * 2) / panes.length;
             sectionTab(pane.label, tabX, top + 23, tabWidth, piratePane == pane,
                     () -> { piratePane = pane; sidebarOffset = 0; clearAndInit(); });
             tabX += tabWidth + 2;
@@ -173,7 +174,7 @@ final class JourneyEditorScreen extends Screen implements CompanionSetupScreen {
     }
 
     private void addSidebar(int x, int y, int width, int height) {
-        if (page == Page.VESSEL && shipPane == ShipPane.TEMPLATES) {
+        if (templatePane()) {
             templateSidebar(x, y, width, height);
             return;
         }
@@ -341,7 +342,7 @@ final class JourneyEditorScreen extends Screen implements CompanionSetupScreen {
                     case LOOT -> pirateLoot = selected;
                     case CANNONS -> pirateCannon = selected;
                     case GUARDS -> pirateEntry = selected;
-                    case SHIP -> { }
+                    case SHIP, TEMPLATES -> { }
                 }
             }
             case RULES -> rulesEntry = selected;
@@ -374,7 +375,7 @@ final class JourneyEditorScreen extends Screen implements CompanionSetupScreen {
                 case LOOT -> pirateLoot;
                 case CANNONS -> pirateCannon;
                 case GUARDS -> pirateEntry;
-                case SHIP -> -1;
+                case SHIP, TEMPLATES -> -1;
             };
             case RULES -> rulesEntry;
             case READINESS -> component;
@@ -394,7 +395,7 @@ final class JourneyEditorScreen extends Screen implements CompanionSetupScreen {
     private List<String> pirateEntries() {
         if (!pirateFixturesMatchSelectedRegion()) return List.of();
         return switch (piratePane) {
-            case SHIP -> List.of();
+            case SHIP, TEMPLATES -> List.of();
             case LOOT -> state.pirates().loot().stream().map(chest -> chest.label() + " @ " + chest.position()).toList();
             case CANNONS -> state.pirates().cannons().stream().map(cannon -> cannon.label() + " @ " + cannon.position()).toList();
             case GUARDS -> draft.pirateShip == null ? List.of()
@@ -841,7 +842,7 @@ final class JourneyEditorScreen extends Screen implements CompanionSetupScreen {
     }
 
     private void templateSidebar(int x, int y, int width, int height) {
-        var capture = button("Capture current ship", x, y, width, () -> {
+        var capture = button(page == Page.PIRATE_SHIP ? "Capture published ship" : "Capture current ship", x, y, width, () -> {
             templateId = ""; notice = ""; clearAndInit();
         });
         if (templateId.isEmpty()) markSelected(capture);
@@ -853,29 +854,38 @@ final class JourneyEditorScreen extends Screen implements CompanionSetupScreen {
     }
 
     private void shipTemplates(int x, int y, int width) {
+        boolean pirate = page == Page.PIRATE_SHIP;
         if (templateId.isEmpty()) {
-            if (draft.vessel == null) {
+            if (pirate ? draft.pirateShip == null || !state.pirates().published() : draft.vessel == null) {
                 fieldLabels.add(new FieldLabel("Register and save a ship to capture it. Select a saved template to place a ship.", x, y + 5, width, true));
                 fieldLabels.add(new FieldLabel(notice, x, y + 45, width, true));
                 return;
             }
             input(x, y, width, "Template ID", captureId, 129, value -> captureId = value);
             button("Capture ship template", x, y + 28, width, () -> sendTemplate(JourneyUi.Action.CAPTURE_SHIP, captureId.trim()));
-            fieldLabels.add(new FieldLabel("Exported to world/chronicle/journey-ship-templates/ on the server. Includes hull and fixtures with empty inventories.", x, y + 52, width, true));
+            fieldLabels.add(new FieldLabel(pirate
+                    ? "Exported to world/chronicle/journey-pirate-templates/. Includes the published hull, cannons, guard Points and loot tables."
+                    : "Exported to world/chronicle/journey-ship-templates/ on the server. Includes hull and fixtures with empty inventories.", x, y + 52, width, true));
             fieldLabels.add(new FieldLabel(notice, x, y + 86, width, true));
             return;
         }
         fieldLabels.add(new FieldLabel("Template: " + templateId, x, y + 3, width));
-        button("Dock Region: " + (templateDock == null ? "Choose Region" : templateDock.id()), x, y + 16, width, () ->
+        button((pirate ? "Build Region: " : "Dock Region: ") + (templateDock == null ? "Choose Region" : templateDock.id()), x, y + 16, width, () ->
                 pickSite(JourneyUi.SiteKind.REGION, site -> { templateDock = site; templateDestination = ""; notice = ""; }));
-        button("Initial island: " + islandLabel(templateDestination), x, y + 38, width, this::chooseTemplateDestination, templateDock != null);
-        input(x, y + 60, width, "Fixture ID prefix", fixturePrefix, 41, value -> fixturePrefix = value);
+        if (!pirate) button("Initial island: " + islandLabel(templateDestination), x, y + 38, width, this::chooseTemplateDestination, templateDock != null);
+        int fieldsY = y + (pirate ? 38 : 60);
+        input(x, fieldsY, width, "Fixture ID prefix", fixturePrefix, 41, value -> fixturePrefix = value);
         int half = (width - 4) / 2;
-        button("Preview fit", x, y + 87, half, () -> submitPlacement(JourneyUi.Action.PREVIEW_SHIP), templateDock != null);
-        button("Place and register", x + half + 4, y + 87, width - half - 4, () -> submitPlacement(JourneyUi.Action.PLACE_SHIP),
-                templateDock != null && !templateDestination.isBlank() && draft.vessel == null);
-        String message = draft.vessel != null ? notice + " Placement requires an expedition without a registered ship." : notice;
-        fieldLabels.add(new FieldLabel(message, x, y + 111, width, true));
+        button("Preview fit", x, fieldsY + 27, half, () -> submitPlacement(JourneyUi.Action.PREVIEW_SHIP), templateDock != null);
+        button("Place and register", x + half + 4, fieldsY + 27, width - half - 4, () -> submitPlacement(JourneyUi.Action.PLACE_SHIP),
+                templateDock != null && (pirate || !templateDestination.isBlank() && draft.vessel == null));
+        String message = !pirate && draft.vessel != null ? notice + " Placement requires an expedition without a registered ship." : notice;
+        fieldLabels.add(new FieldLabel(message, x, fieldsY + 51, width, true));
+        if (pirate && draft.pirateShip != null) fieldLabels.add(new FieldLabel("Placement selects the new ship for future encounters. Your previous build remains available.", x, fieldsY + 89, width, true));
+    }
+
+    private boolean templatePane() {
+        return page == Page.VESSEL && shipPane == ShipPane.TEMPLATES || page == Page.PIRATE_SHIP && piratePane == PiratePane.TEMPLATES;
     }
 
     private void chooseTemplateDestination() {
@@ -918,6 +928,7 @@ final class JourneyEditorScreen extends Screen implements CompanionSetupScreen {
             case LOOT -> pirateLoot(x, y, width);
             case CANNONS -> pirateCannons(x, y, width);
             case GUARDS -> pirateGuards(x, y, width);
+            case TEMPLATES -> shipTemplates(x, y, width);
         }
     }
 
@@ -1377,7 +1388,7 @@ final class JourneyEditorScreen extends Screen implements CompanionSetupScreen {
             }
         }
         String text = !notice.isBlank() ? notice : !state.editable() ? "Enable Chronicle editing to save." : "";
-        if (!text.isBlank() && !(page == Page.VESSEL && shipPane == ShipPane.TEMPLATES)) {
+        if (!text.isBlank() && !templatePane()) {
             context.drawTextWithShadow(textRenderer, Text.literal(textRenderer.trimToWidth(text, Math.max(1, panel - 165))), left + 160, top + 5, 0xFFFFCC66);
         }
         if (routeCheckArea != null) renderRouteCheck(context, routeCheckArea);
@@ -1513,7 +1524,7 @@ final class JourneyEditorScreen extends Screen implements CompanionSetupScreen {
         ShipPane(String label) { this.label = label; }
     }
     private enum PiratePane {
-        SHIP("Ship"), LOOT("Loot"), CANNONS("Cannons"), GUARDS("Guards");
+        SHIP("Ship"), LOOT("Loot"), CANNONS("Cannons"), GUARDS("Guards"), TEMPLATES("Templates");
         final String label;
         PiratePane(String label) { this.label = label; }
     }

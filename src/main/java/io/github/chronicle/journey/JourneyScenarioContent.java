@@ -28,6 +28,7 @@ import static net.minecraft.server.command.CommandManager.literal;
 final class JourneyScenarioContent {
     static final String MECHANICS = "chronicle_journey:mechanics";
     static final String SHIP_ID = "expedition_ship";
+    static final String PIRATE_ID = "expedition_pirate_ship";
     private static final String SECTION = "chronicle_journey:expedition";
     private static final String FILE = "journey-expedition.json";
     private static final int MAX_BYTES = 2 * 1024 * 1024;
@@ -76,14 +77,16 @@ final class JourneyScenarioContent {
                 var config = Journey.editorSetup(server).config();
                 if (config == null) return null;
                 var template = config.vessel() == null ? null : ShipTemplates.capture(server, config, SHIP_ID, config.vessel().name());
+                var pirate = config.pirateShip() == null ? null : PiratePortableTemplates.capture(server, config.pirateShip(), PIRATE_ID);
                 var portable = new JourneyConfig(config.destinations(), config.routes(), List.of(), null, config.allowAshore(),
-                        config.crewCanDepart(), config.shipRespawns(), config.bookClues(), config.pirateShip(), config.finiteResources(),
+                        config.crewCanDepart(), config.shipRespawns(), config.bookClues(), null, config.finiteResources(),
                         config.finale(), config.returnRequired(), config.harvestPlots());
                 var content = new JsonObject();
-                content.addProperty("schema", 1);
+                content.addProperty("schema", 2);
                 // Core's profile envelope omits JSON nulls. Keep Journey's exact settings schema in a string.
                 content.addProperty("settings", new String(portable.encode(), StandardCharsets.UTF_8));
                 content.addProperty("ship", template == null ? "" : Base64.getEncoder().encodeToString(ShipTemplates.encode(template)));
+                content.addProperty("pirateShip", pirate == null ? "" : Base64.getEncoder().encodeToString(PiratePortableTemplates.encode(pirate)));
                 String json = content.toString();
                 if (json.getBytes(StandardCharsets.UTF_8).length > MAX_BYTES) {
                     throw new IOException("The Journey scenario export exceeds Core's 2 MiB limit. Export the ship template separately.");
@@ -120,6 +123,11 @@ final class JourneyScenarioContent {
         return section == null ? null : section.ship();
     }
 
+    static PiratePortableTemplates.Template profilePirate() throws IOException {
+        var section = profileSection();
+        return section == null ? null : section.pirate();
+    }
+
     private static Section profileSection() throws IOException {
         if (ScenarioAuthoringProfiles.active().isEmpty()) return null;
         var path = ScenarioAuthoringProfiles.chronicleConfig().resolve("profile-content").resolve(FILE);
@@ -130,22 +138,26 @@ final class JourneyScenarioContent {
     private static Section decode(String text) throws IOException {
         try {
             var object = BookConfig.strictObject(text);
-            if (!object.keySet().equals(Set.of("schema", "settings", "ship"))
-                    || !object.get("schema").toString().equals("1")) {
+            boolean legacy = object.keySet().equals(Set.of("schema", "settings", "ship")) && object.get("schema").toString().equals("1");
+            if (!legacy && (!object.keySet().equals(Set.of("schema", "settings", "ship", "pirateShip"))
+                    || !object.get("schema").toString().equals("2"))) {
                 throw new IllegalArgumentException("Unknown Journey expedition format.");
             }
             var settings = JourneyConfig.decode(object.get("settings").getAsString().getBytes(StandardCharsets.UTF_8));
-            if (settings.vessel() != null || !settings.requiredComponents().isEmpty()) {
+            if (settings.vessel() != null || !settings.requiredComponents().isEmpty() || !legacy && settings.pirateShip() != null) {
                 throw new IllegalArgumentException("Portable Journey settings must store ship fixtures with the template.");
             }
             String blueprint = object.get("ship").getAsString();
             var ship = blueprint.isEmpty() ? null : ShipTemplates.decode(Base64.getDecoder().decode(blueprint));
             if (ship != null && !ship.id().equals(SHIP_ID)) throw new IllegalArgumentException("Unknown expedition ship template ID.");
-            return new Section(settings, ship);
+            String pirateBlueprint = legacy ? "" : object.get("pirateShip").getAsString();
+            var pirate = pirateBlueprint.isEmpty() ? null : PiratePortableTemplates.decode(Base64.getDecoder().decode(pirateBlueprint));
+            if (pirate != null && !pirate.id().equals(PIRATE_ID)) throw new IllegalArgumentException("Unknown expedition pirate ship template ID.");
+            return new Section(settings, ship, pirate);
         } catch (RuntimeException invalid) {
             throw new IOException("The Journey scenario settings or ship are invalid.", invalid);
         }
     }
 
-    private record Section(JourneyConfig settings, ShipTemplates.Template ship) {}
+    private record Section(JourneyConfig settings, ShipTemplates.Template ship, PiratePortableTemplates.Template pirate) {}
 }

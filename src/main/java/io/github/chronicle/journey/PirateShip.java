@@ -168,13 +168,22 @@ final class PirateShip {
     }
 
     static void validateBlueprint(MinecraftServer server, Design design, AreaSnapshot snapshot) {
+        validateBlueprint(server,design,snapshot,VesselSites.sites(server));
+    }
+
+    static void validateBlueprint(MinecraftServer server, Design design, AreaSnapshot snapshot, java.util.Map<String, AuthoringSite> sites) {
         if (AreaSnapshotCodec.encode(snapshot).ref().encodedBytes() > MAX_TEMPLATE_BYTES) {
             throw new IllegalArgumentException("The pirate ship template exceeds 1 MiB.");
         }
-        plan(server, design, snapshot, 0, new java.util.Random(0));
+        plan(server, design, snapshot, 0, new java.util.Random(0), sites);
     }
 
     private static Template plan(MinecraftServer server, Design design, AreaSnapshot blocks, int crew, RandomGenerator random) {
+        return plan(server,design,blocks,crew,random,VesselSites.sites(server));
+    }
+
+    private static Template plan(MinecraftServer server, Design design, AreaSnapshot blocks, int crew, RandomGenerator random,
+                                 java.util.Map<String, AuthoringSite> sites) {
         var bounds = blocks.bounds();
         var min = VesselInspection.position(bounds.min());
         var palette = new HashMap<String, BlockState>();
@@ -195,7 +204,6 @@ final class PirateShip {
                     && clear(build, floor.up()) && clear(build, floor.up(2))) safeTiles.add(floor.up());
         }
         var guards = new ArrayList<BlockPos>();
-        var sites = VesselSites.sites(server);
         for (var reference : design.guards()) {
             if (!(sites.get(reference.id()) instanceof AuthoringSite.Location point) || point.revision() != reference.revision()
                     || !bounds.dimension().equals(point.dimension())) {

@@ -86,6 +86,10 @@ final class VesselTransfer {
     }
 
     static void requireUnbound(MinecraftServer server, AreaBounds source, AreaBounds landing) {
+        requireUnbound(server, source, landing, Set.of());
+    }
+
+    static void requireUnbound(MinecraftServer server, AreaBounds source, AreaBounds landing, Set<String> allowedBindings) {
         var pirate = Journey.pirateDesign(server);
         if (pirate != null && VesselSites.sites(server).get(pirate.region().id()) instanceof AuthoringSite.Region region) {
             var template = AreaBounds.from(region);
@@ -99,6 +103,7 @@ final class VesselTransfer {
             }
         }
         for (var binding : ChestAuthoring.service(server).state().bindings().values()) {
+            if (allowedBindings.contains(binding.id())) continue;
             String dimension;
             Vec3d center;
             if (binding.typed()) {

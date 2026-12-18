@@ -188,7 +188,7 @@ final class PirateFixtures {
                 .map(table -> new JourneyUi.LootChoice(table.id(), table.label())).toList();
     }
 
-    private static Map<BlockPos, ChestBinding> bindings(MinecraftServer server, String dimension) {
+    static Map<BlockPos, ChestBinding> bindings(MinecraftServer server, String dimension) {
         var result = new HashMap<BlockPos, ChestBinding>();
         for (var binding : ChestAuthoring.service(server).state().bindings().values()) {
             if (!binding.typed() || !binding.directTarget().dimension().equals(dimension)) continue;
@@ -220,6 +220,14 @@ final class PirateFixtures {
         String block = Registries.BLOCK.getId(fixture.state().getBlock()).toString();
         return new ChestTarget(FIXTURE_PREFIX + fixture.id(blueprint.bounds().dimension()), 1, blueprint.bounds().dimension(),
                 pos.getX(), pos.getY(), pos.getZ(), block);
+    }
+
+    static ChestTarget target(MinecraftServer server, AreaSnapshot blueprint, int index) {
+        var state = VesselTransfer.decode(server, blueprint.cell(index));
+        if (!container(state) || !single(state) || blueprint.cell(index).blockEntityNbt() == null) {
+            throw new IllegalArgumentException("Pirate loot needs a single chest or barrel in the template.");
+        }
+        return target(blueprint, new Fixture(state, VesselTransfer.position(blueprint.bounds(), index)));
     }
 
     private static void requireCurrent(ServerWorld world, Fixture fixture) {

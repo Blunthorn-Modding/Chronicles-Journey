@@ -107,6 +107,7 @@ final class JourneyExpeditionEditor {
 
     private static JourneyUi.Editor editTemplate(ServerCommandSource source, JourneyUi.Editor state, Journey.Setup setup,
                                                  JourneyUi.Request request) throws IOException {
+        if (state.section() == JourneyUi.Section.PIRATES) return editPirateTemplate(source,state,setup,request);
         if (state.section() != JourneyUi.Section.VESSEL) throw new IllegalStateException("Open Ship setup to manage templates.");
         ShipTemplates.editing(source);
         var server = source.getServer();
@@ -135,6 +136,33 @@ final class JourneyExpeditionEditor {
         }
         ShipTemplates.install(server, template, dock, placement.destination(), placement.prefix());
         return view(server, state.token(), Journey.editorSetup(server), "Placed and registered ship template " + placement.template() + ".", state.section());
+    }
+
+    private static JourneyUi.Editor editPirateTemplate(ServerCommandSource source, JourneyUi.Editor state, Journey.Setup setup,
+                                                       JourneyUi.Request request) throws IOException {
+        ShipTemplates.editing(source);
+        var server = source.getServer();
+        String notice;
+        if (request.action() == JourneyUi.Action.CAPTURE_SHIP) {
+            String id = request.value();
+            if (PiratePortableTemplates.catalog(server).contains(id)) throw new IllegalArgumentException("Choose a new pirate template ID. That ID already exists.");
+            var design = setup.config() == null ? null : setup.config().pirateShip();
+            PiratePortableTemplates.save(server,PiratePortableTemplates.capture(server,design,id));
+            notice = "Captured pirate ship template " + id + ".";
+        } else {
+            var placement = JourneyUi.ShipPlacement.decode(request.value());
+            var site = VesselSites.sites(server).get(placement.dock());
+            if (!(site instanceof AuthoringSite.Region region) || region.revision() != placement.revision()) {
+                throw new IllegalArgumentException("Choose a current Core pirate build Region. Refresh templates if the Region changed.");
+            }
+            var template = PiratePortableTemplates.load(server,placement.template());
+            if (request.action() == JourneyUi.Action.PREVIEW_SHIP) notice = PiratePortableTemplates.preview(server,template,region,placement.prefix());
+            else {
+                PiratePortableTemplates.install(source,template,region,placement.prefix());
+                notice = "Placed and registered pirate ship template " + placement.template() + ".";
+            }
+        }
+        return view(server,state.token(),Journey.editorSetup(server),notice,state.section());
     }
 
     private static void checkRoute(MinecraftServer server, ServerPlayerEntity player, JourneyUi.Editor state, String value) {
@@ -306,9 +334,9 @@ final class JourneyExpeditionEditor {
                 })).toList();
         var pirates = section == JourneyUi.Section.PIRATES ? PirateFixtures.view(server, config.pirateShip()) : null;
         List<String> templates = List.of();
-        if (section == JourneyUi.Section.VESSEL) {
+        if (section == JourneyUi.Section.VESSEL || section == JourneyUi.Section.PIRATES) {
             try {
-                templates = ShipTemplates.catalog(server);
+                templates = section == JourneyUi.Section.PIRATES ? PiratePortableTemplates.catalog(server) : ShipTemplates.catalog(server);
             } catch (IOException | java.io.UncheckedIOException unavailable) {
                 if (notice.isBlank()) notice = "Cannot read ship templates: " + JourneyNavigation.message(unavailable);
             }
