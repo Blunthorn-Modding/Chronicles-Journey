@@ -3,6 +3,7 @@ package io.github.chronicle.journey;
 import java.util.List;
 import java.util.UUID;
 import net.minecraft.util.math.Box;
+import net.minecraft.util.math.Vec3d;
 import org.junit.jupiter.api.Test;
 
 import static io.github.chronicle.journey.CrewBoarding.Position.ABOARD;
@@ -11,6 +12,7 @@ import static io.github.chronicle.journey.CrewBoarding.Position.CANNOT_BOARD;
 import static io.github.chronicle.journey.CrewBoarding.Position.OFFLINE_ABOARD;
 import static io.github.chronicle.journey.CrewBoarding.Position.UNKNOWN;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 
 final class CrewBoardingTest {
     private static final Box HULL = new Box(0, 100, 0, 10, 106, 10);
@@ -34,5 +36,14 @@ final class CrewBoardingTest {
         assertEquals(OFFLINE_ABOARD, CrewBoarding.offlinePosition(true, HULL, 2, 101, 2));
         assertEquals(ASHORE, CrewBoarding.offlinePosition(true, HULL, 20, 101, 2));
         assertEquals(UNKNOWN, CrewBoarding.offlinePosition(false, HULL, Double.NaN, 101, 2));
+    }
+
+    @Test
+    void organizerCanRequireTheAshoreCrewToBoard() {
+        var sailor = new PassengerManifest.Traveler(new UUID(0, 1), new Vec3d(1.5, 1, 1.5));
+        var split = new PassengerManifest(List.of(sailor), List.of(new UUID(0, 2)));
+        split.requireBoardingPolicy(true);
+        assertThrows(IllegalStateException.class, () -> split.requireBoardingPolicy(false));
+        new PassengerManifest(List.of(sailor), List.of()).requireBoardingPolicy(false);
     }
 }

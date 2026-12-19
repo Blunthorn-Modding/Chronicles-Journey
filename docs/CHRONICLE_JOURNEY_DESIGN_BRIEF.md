@@ -1,6 +1,6 @@
 # Chronicle Journey — Design Brief
 
-**Status:** Implementation underway. Operator setup, vessel inspection and a test-server transfer pilot are available. Passenger travel, live bindings, Multiworld verification and balancing remain open.
+**Status:** Implementation underway. The dedicated-server pilot covers vessel inspection, paid transfers, passenger boarding and restart recovery on Multiworld. Journey includes an in-game navigation table and organizer editor. Required component checks protect departure, and Core book Events unlock authored routes. Live binding relocation and campaign balancing remain open.
 
 **Purpose:** Design brief grounded in the existing Chronicle repository. The implementation sequence and Journey UI review are tracked in the [implementation plan](JOURNEY_IMPLEMENTATION_PLAN.md).
 
@@ -136,7 +136,7 @@ The principal ship may be an **airship** for Campaign 01 or a **sailing ship** i
 
 ### 5.1 Vessel definition
 
-The organizer must register a vessel using Core's existing Region/Point/block-site authoring plus **new vessel metadata and relocation support**. This registration workflow does not exist yet:
+The organizer registers the vessel through Journey's Ship setup using Core Regions, Points and Block sites. The vessel definition covers the following.
 
 - Structure/ship identifier and name.
 - Current world and location; intended travel placement anchor/offset.
@@ -177,6 +177,12 @@ A transfer must have one durable coordinating operation. It cannot be made atomi
 A destination must reserve enough clear space for the actual structure. **Never overwrite prepared world builds or wipe an existing area silently.** Orientation changes should only be used if supported and correctly rotate block states and related entities.
 
 This is **world-to-world relocation**, not a request to implement continuously moving block-ship physics or a real-time flight simulator.
+
+### 5.4 Reusable ships
+
+Organizers can register a ship from a Minecraft build and export it as a reusable template, either on its own or with the expedition's mod settings. A downloadable ship carries its hull, navigation table, supply sites, configured components, and respawn Points. The receiving organizer chooses where to place and register it in their world.
+
+Journey also ships a catalog of starter ships built by the organizer. Bundled and downloaded ships use the same format and setup flow. Once placed, every ship becomes the persistent vessel for that expedition and keeps the crew's changes as it travels.
 
 ---
 
@@ -219,6 +225,21 @@ A destroyed critical component can prevent departure even if the remaining hull 
 - Events can affect resource calculations or route availability when specifically authored as part of campaign content.
 - **Do not force a rescue, guaranteed spare parts, or an unwinnable cutscene reversal.** Failure is allowed.
 
+### 6.4 Route danger
+
+The organizer sets danger for each directed route. Danger sets the chance that a passage has an incident and the kinds of incidents it can draw. Roll at commitment and save the outcome for recovery. The crew can review the danger before the roll. Each later crossing rolls again. The exact coal and food quote is independent of incident damage or losses.
+
+| Chart label | Starting chance per crossing | Incident examples |
+|---|---:|---|
+| Low | 5% | Thunderstorm with a lightning strike on the ship |
+| Medium | 15% | Stronger storm, repeated strikes, or localized fire damage |
+| High | 35% | Severe storm with visible windblown debris that explodes on impact and damages the ship |
+| Unknown | Hidden | Uses the organizer's configured chance and incident pool |
+
+These are provisional, editable rates. The organizer sees the chance and allowed incidents in the route editor. The crew sees the danger label on the chart and at departure review. Unknown describes what the crew knows. The server still uses a configured severity and chance and keeps both private for that route. Existing routes retain their current behavior until the organizer configures danger.
+
+Quiet passages go straight to the destination. A complication moves the ship and its confirmed crew to a dedicated transit world during the passage. The supply charge is paid once. Crew can act underway and the finished passage carries actual damage, repairs and cargo changes onward. Storms use Minecraft's vanilla weather. Each confirmed traveler independently rolls for a lightning strike at the exposed deck or roof above their current position while aboard. Stronger storms last longer, raise each traveler's chance of drawing a bolt and send more visible lightning through the sky around the ship. Severe storms can also drive rocks into the vessel. The blast can damage the hull, machinery and loaded containers. The navigation table survives and destroyed containers lose their contents. Only operators see the storm countdown. **Pirate waters** can stop the voyage with a physical raider across open air. Its pillager crews fire cannons and axe guards protect its supplies. The crew can stay aboard or find their own way across to fight and loot during the visible boarding countdown. At expiry or after silencing the cannons, they can regroup and continue from their navigation table using the original passage.
+
 ---
 
 ## 7. Physical resources, exact travel costs and supply management
@@ -241,6 +262,10 @@ Supplies must be **real Minecraft items**, physically collected and put into des
 - Travel may additionally deduct a **clearly disclosed, exact quantity** of provisions from the ship stores if this rule is enabled for the campaign.
 - Keep normal survival hunger meaningful; avoid double counting food costs without showing that both rules are active.
 - Examples and values are for balancing, not yet canon.
+
+#### Return harvest
+
+The organizer can mark crop plots in the expedition's worlds. With a return voyage configured, the first completed arrival at the final destination matures replanted crops in those plots once. The crew can gather those crops when they revisit the plots on the way home. The plot must still contain planted crops. Unplanted plots and resources elsewhere retain their normal campaign growth rules. Repeated trips to the finale give no additional refresh.
 
 ### 7.3 Repairs and equipment
 
@@ -305,7 +330,7 @@ The destination can be chosen through player discussion and an in-game action, w
 - If an optional island is never discovered, that island may never be visited.
 - Do not silently spawn its quest, secret, reward or revelation on another island just to force content delivery.
 - Do not require the group to visit every prepared map to make an “approved” playthrough.
-- The intended final destination can be missed or become unreachable. That can be a valid ending.
+- Author at least one route from the starting dock to the intended final destination using only islands and passages available without clues. Clues can reveal shorter routes, resupply islands and other advantages. Crew choices, shortages and damage can still leave the expedition unable to finish.
 
 ---
 
@@ -338,7 +363,7 @@ The latter three are **world information** and may be partial, outdated or incor
 
 A GM/organizer still needs normal preparation, testing, configuration, debugging and event controls, as well as the ability to trigger world incidents. **However, the normal campaign information-delivery flow must not rely on manual GM reveals or invisible GM unlocks.** A prepared island may simply remain undiscovered. Do not implement an automatic clue-reassignment/failsafe reveal mechanism.
 
-An emergency administrative correction to repair a bug is not a narrative discovery mechanic; keep it clearly separate from normal player-facing play. Core also offers optional **Keep placed until found** book maintenance, including relocation among chests on the same loot table. Do not enable that maintenance for location-specific Journey clues when it would move a missed discovery to another island; preserve the existing feature for other scenarios.
+Place each Journey clue at its authored source as a one-time discovery opportunity. Skip Core's **Keep placed until found** and recurring loot distribution for those books. A missed clue stays at its original source if still present, so the crew gains it only if they actually go there and find it. A lost clue stays lost. Journeys can reach the finale with zero clues. Emergency administrative corrections address bugs outside the narrative discovery flow.
 
 ---
 
@@ -503,6 +528,10 @@ These are functional acceptance scenarios, **not** a prescribed milestone or imp
 12. **Known Multiworld issues contained:** A restart does not cause Journey to forget its configured landing position; intended difficulty behavior is tested/documented honestly, including any unresolved upstream limitation.
 13. **Failure is real:** With no valid route/resources or an irreparable critical component, the crew cannot depart. The system does not generate free resources or a rescue.
 14. **Future setting is viable:** A later campaign can configure a conventional sailing ship and different maps without rewriting Chronicle Core's transferable-structure, resource or component mechanics.
+15. **Optional discoveries help the crew:** Starting with no discoveries, the crew can follow an authored baseline path to the finale. Skipping a clue leaves its shortcuts and resupply islands hidden. Finding that clue at its original source opens the corresponding options.
+16. **Danger follows the route:** Controlled rolls exercise a quiet crossing and each configured incident pool. Unknown hides the underlying setting from crew. Recovery retains the same outcome, and applied ship damage remains until repaired.
+17. **Ships are reusable:** A template can be shared by itself, exported with expedition settings, or bundled with Journey. A fresh campaign can place it at a different dock and sail it with its registered fixtures intact.
+18. **The return leg has a second harvest:** Only marked plots with replanted crops mature after the first qualifying finale arrival. A restart during the refresh or another visit to the finale gives no extra harvest.
 
 ---
 
@@ -517,6 +546,8 @@ The following values and policies have **not** been finalized. They should be se
 - Which block entities, passengers and modded vehicle data can be transferred reliably in the installed modpack.
 - The precise rule for selecting/authorizing a destination (captain, shared confirmation, etc.).
 - Whether route costs are fixed per edge or affected by *explicitly visible* conditions, such as a known storm detour.
+- Route danger rates, the damage limits of individual storms and whether the pirate encounter fits the first campaign.
+- Choose which crop plots offer a second harvest and how abundant they are. Place them where they support the return journey's intended route choices.
 - Difficulty/gamerule behavior that can be reliably applied to worlds managed by the pinned version of Multiworld.
 - Starting destination, final destination, mystery, route graph and the number of prepared world maps.
 - Specific defeat/death rules and how the GM narrates a failed expedition.

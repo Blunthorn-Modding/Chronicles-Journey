@@ -1,16 +1,16 @@
 # Journey
 
-Journey is a Chronicle companion for players travelling together through contained, session-based campaign worlds, carrying a shared vessel, supplies, and campaign state between destinations.
+Journey is a Chronicle companion for expeditions through prepared, persistent worlds. The crew travels with an editable ship and physical supplies. Travel and play sessions are independent.
 
 - Minecraft 1.21.10, Fabric Loader 0.19.5, Fabric API 0.138.4+1.21.10, Java 21.
-- Version `0.1.0-dev.1`; local migration prerelease, not a published release.
+- Version `0.1.0-dev.42`, a local development build.
 - Source: `src/main` (common/server), `src/client` (client-only), tests under `src/test`.
 - Build: `./gradlew build` or Windows `./gradlew.bat build`.
 - Optional helper: `.\dev.ps1 -Task build -Offline`.
 
-Fresh checkout: clone [Chronicle Core](https://github.com/Blunthorn-Modding/Chronicles) beside this repository, run `cd ../Chronicle; .\gradlew.bat publishMavenJavaPublicationToWorkspaceRepository`, then return here and run `.\gradlew.bat build`. For a hosted artifact, configure `-Pchronicle_maven_url`; no hosted artifact is assumed.
+For a fresh checkout, place the [Chronicle Core repository](https://github.com/Blunthorn-Modding/Chronicles) beside Journey. Use Core `0.4.0` with the companion setup and Region template controls from commit `843b69b`. In Core, run `.\gradlew.bat publishMavenJavaPublicationToWorkspaceRepository`, then return here and run `.\gradlew.bat build`. Set `ORG_GRADLE_PROJECT_chronicle_maven_url` to the same Maven repository URI in both builds when staging a separate review build. The review pack includes the matching Core build.
 
-Requires separately installed Core `io.github.chronicle:chronicle_core:0.3.4-split.1`; Core is not bundled. Upgrades require explicit compatibility verification. Start with [`docs/SETUP.md`](docs/SETUP.md), [`docs/README.md`](docs/README.md), and [`docs/MIGRATION.md`](docs/MIGRATION.md).
+Requires a separately installed Core `io.github.chronicle:chronicle_core:0.4.0`. Upgrades require explicit compatibility verification. Start with the [setup guide](docs/SETUP.md), [documentation index](docs/README.md), and [migration history](docs/MIGRATION.md).
 
 [Chronicle Core](https://github.com/Blunthorn-Modding/Chronicles) · [The Last Council](https://github.com/Blunthorn-Modding/Chronicles-The-Last-Council) · [The Quiet Below](https://github.com/Blunthorn-Modding/Chronicles-The-Quite-Below)
 

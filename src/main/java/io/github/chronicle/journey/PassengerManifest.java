@@ -44,6 +44,12 @@ record PassengerManifest(List<Traveler> travelers, List<UUID> ashore) {
         return travelers.stream().map(Traveler::id).collect(Collectors.toUnmodifiableSet());
     }
 
+    void requireBoardingPolicy(boolean allowAshore) {
+        if (!allowAshore && !ashore.isEmpty()) {
+            throw new IllegalStateException("Everyone must board before departure under this expedition's boarding policy.");
+        }
+    }
+
     void validateBounds(AreaBounds bounds) {
         for (var traveler : travelers) {
             var body = bodyAt(traveler.offset());

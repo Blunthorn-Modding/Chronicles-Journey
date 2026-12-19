@@ -1,0 +1,277 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Journey · Navigation table</title>
+<link rel="icon" href="data:,">
+<style>
+  :root{color-scheme:dark;--page:#141c20;--rim:#34474a;--map:#152d34;--panel:#1c272b;--ink:#f3e8cd;--sub:#b9c5bd;--ochre:#efc785;--mint:#a9d8bd;--rust:#ffad98;--line:#45595a}
+  *{box-sizing:border-box}
+  body{margin:0;background:radial-gradient(ellipse at 56% -65%,#384541 0,transparent 71%),var(--page);color:var(--ink);font:15px/1.45 'Segoe UI',sans-serif}
+  button{font:inherit;cursor:pointer}
+  button:focus-visible{outline:2px solid #fff3c9;outline-offset:3px}
+  button:disabled{opacity:.52;cursor:default}
+  h1,h2,h3,p{margin:0}
+  .frame{max-width:1180px;margin:30px auto 16px;padding:0 20px}
+  .table{border:1px solid #64716a;box-shadow:0 20px 70px #080f11;background:#1a2224}
+  .heading{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:18px 22px;border-bottom:1px solid var(--rim)}
+  h1{font:600 29px/1.15 Georgia,serif;letter-spacing:.015em}
+  .ship{display:flex;align-items:center;gap:10px;color:var(--sub);white-space:nowrap}
+  .ship-mark{width:15px;height:15px;background:var(--ochre);clip-path:polygon(47% 0,53% 0,53% 65%,100% 65%,70% 100%,30% 100%,0 65%,47% 65%,47% 50%,16% 50%,47% 8%)}
+  .ship b{color:var(--ink);font-weight:550}
+  .body{display:grid;grid-template-columns: minmax(0,1.8fr) minmax(320px,1fr);min-height:512px}
+  .chart{position:relative;min-height:480px;overflow:hidden;background:var(--map)}
+  .chart canvas,.nodes{position:absolute;inset:0;width:100%;height:100%}
+  .chart-label{position:absolute;top:17px;left:20px;letter-spacing:.12em;text-transform:uppercase;font-size:12px;color:#c5d3c7}
+  .key{position:absolute;bottom:15px;left:19px;color:#c5d3c7;font-size:12px;display:flex;gap:17px;flex-wrap:wrap}
+  .key b{display:inline-block;width:8px;height:8px;margin-right:5px;border:1px solid #99b4ac;transform:rotate(45deg);background:#203b3d}
+  .key .selected-key{background:var(--ochre);border-color:var(--ochre)}
+  .node{position:absolute;transform:translate(-50%,-50%);white-space:nowrap;background:none;border:0;color:var(--ink);text-shadow:0 2px 6px #000;display:grid;justify-items:center;gap:5px;padding:7px;line-height:1.15;font-size:13px;font-weight:650}
+  .node .pin{width:13px;height:13px;background:#1b3337;border:2px solid #b2c7af;transform:rotate(45deg);box-shadow:0 0 0 4px #172b2cbd}
+  .node[aria-pressed=true] .pin{background:var(--ochre);border-color:var(--ochre);box-shadow:0 0 0 4px #423b2a}
+  .node.current .pin{background:var(--mint);border-color:var(--mint)}
+  .node.current .node-name{color:var(--mint)}
+  .node:hover .node-name,.node[aria-pressed=true] .node-name{color:var(--ochre)}
+  .pane{display:flex;flex-direction:column;background:var(--panel);border-left:1px solid var(--line);padding:21px 22px 18px;min-height:100%}
+  .pane>div:first-child{flex:1}
+  .route{font:600 25px/1.15 Georgia,serif;margin:8px 0 3px}
+  .origin{color:var(--sub);font-size:13px}
+  .notice{min-height:22px;font-size:13px;color:var(--mint);margin:14px 0 8px}
+  .notice.bad{color:var(--rust)}
+  .block{margin-top:16px;border-top:1px solid var(--rim);padding-top:12px}
+  h3,.heading-label{font-size:12px;font-weight:650;letter-spacing:.08em;text-transform:uppercase;color:#cad1bf}
+  .supplies{width:100%;border-collapse:collapse;line-height:1.1;margin-top:8px;font-variant-numeric:tabular-nums}
+  th,td{font-weight:400;text-align:right;padding:8px 0 8px 5px}
+  th:first-child,td:first-child{text-align:left;padding-left:0}
+  th{font-size:12px;color:var(--sub)}
+  tbody tr{border-top:1px solid #344246}
+  td:nth-child(3){color:var(--ochre)}
+  .cost-empty{color:var(--sub);padding-top:8px}
+  .readiness{margin:7px 0 0;list-style:none;padding:0;color:var(--sub)}
+  .readiness li{margin-top:4px}
+  .ok{color:var(--mint)}
+  .warning{color:var(--rust)}
+  .crew-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px;line-height:1.6;margin-top:8px}
+  .crew-grid b{display:block;color:var(--sub);font-weight:550;font-size:12px;margin-bottom:3px}
+  .crew-grid span{display:block}
+  .actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:20px}
+  .actions button,.mobile-nav button{padding:10px 12px;border:1px solid #78847b;background:#2c3837;color:var(--ink)}
+  .actions button:hover:not(:disabled),.mobile-nav button:hover{background:#3a4b46}
+  .actions .primary{flex:1;background:var(--ochre);color:#26231d;font-weight:700;border-color:#f6d29a}
+  .actions .primary:hover:not(:disabled){background:#ffe0a6}
+  .demo{display:flex;flex-wrap:wrap;gap:6px;align-items:center;color:var(--sub);margin-top:16px}
+  .demo strong{font-size:12px;margin:0 12px 0 0;font-weight:600}
+  .demo button{font-size:12px;padding:5px 9px;border:1px solid var(--rim);background:#202d30;color:var(--sub)}
+  .demo button:hover{color:var(--ink);border-color:var(--ochre)}
+  .mobile-nav{display:none}
+  @media(max-width:720px){
+    .frame{margin:8px auto;padding:0 9px}
+    .heading{padding:12px;align-items:flex-start}
+    h1{font-size:21px}
+    .ship{gap:4px;font-size:12px;white-space:normal;text-align:right}
+    .ship-mark{display:none}
+    .mobile-nav{display:flex;gap:2px;padding:5px 8px;border-bottom:1px solid var(--rim)}
+    .mobile-nav button{padding:6px 12px}
+    .mobile-nav button[aria-pressed=true]{color:var(--ochre);border-color:var(--ochre)}
+    .body{display:block;min-height:0}
+    .table[data-tab=chart] .pane,.table[data-tab=detail] .chart{display:none}
+    .chart{min-height:340px}
+    .pane{min-height:380px;padding:14px;border:0}
+    .node{font-size:12px}
+    .key{bottom:8px;font-size:11px}
+    .route{font-size:22px}
+  }
+</style>
+</head>
+<body>
+<main class="frame">
+  <div class="table" id="table" data-tab="chart">
+    <header class="heading">
+      <h1>Navigation table</h1>
+      <div class="ship"><span class="ship-mark" aria-hidden="true"></span><b>Wayfarer</b><span id="dock"></span></div>
+    </header>
+    <nav class="mobile-nav" aria-label="Navigation table views">
+      <button id="chartTab" aria-pressed="true">Chart</button><button id="detailTab" aria-pressed="false">Passage</button>
+    </nav>
+    <div class="body">
+      <section class="chart" aria-label="Known destination chart">
+        <canvas id="chart" aria-hidden="true"></canvas>
+        <p class="chart-label">Known passages</p>
+        <div class="nodes" id="nodes"></div>
+        <div class="key"><span><b></b> Known destination</span><span><b class="selected-key"></b> Selected passage</span></div>
+      </section>
+      <aside class="pane" id="pane" aria-label="Passage details"></aside>
+    </div>
+  </div>
+  <nav class="demo" aria-label="Mockup test states">
+    <strong>Try a scenario</strong>
+    <button id="reset">Reset</button>
+    <button id="damage">Damage engine</button>
+    <button id="short">Use spare coal</button>
+    <button id="clue">Read a clue</button>
+    <button id="boarding">Change boarding</button>
+  </nav>
+</main>
+<script>
+const locations = {
+  dock: {name:'Sky Dock', x:.23, y:.65, shape:0},
+  farms: {name:'Verdant Isles', x:.52, y:.32, shape:1},
+  ruins: {name:'Ashen Observatory', x:.79, y:.67, shape:2},
+  glass: {name:'Glasswake', x:.82, y:.19, shape:3}
+};
+const routes = [
+  {from:'dock',to:'farms',coal:16,bread:4},
+  {from:'dock',to:'ruins',coal:28,bread:8},
+  {from:'farms',to:'dock',coal:12,bread:3},
+  {from:'ruins',to:'dock',coal:20,bread:6},
+  {from:'farms',to:'glass',coal:8,bread:2},
+  {from:'glass',to:'farms',coal:8,bread:2}
+];
+const rockShapes = [
+  [[-49,1],[-45,-13],[-24,-16],[-13,-30],[20,-28],[35,-18],[52,-14],[56,0],[39,13],[25,19],[-21,16]],
+  [[-60,-3],[-38,-15],[-21,-13],[-12,-27],[12,-34],[34,-25],[43,-12],[65,-10],[67,7],[37,19],[-1,21],[-34,15]],
+  [[-45,3],[-36,-17],[-16,-26],[1,-28],[15,-21],[34,-16],[49,-2],[41,14],[18,21],[-13,17],[-34,14]],
+  [[-38,5],[-31,-8],[-1,-13],[9,-19],[26,-12],[43,-6],[34,11],[21,16],[-15,18]]
+];
+const element = id => document.getElementById(id);
+let state;
+function reset(){
+  state={dock:'dock', selected:'farms', coal:32, bread:18, engine:true, clue:false,
+    aboard:['Mara','Ivo','Sable'], ashore:['Ren'], reviewing:false, stale:false, notice:''};
+  element('damage').textContent='Damage engine';
+  tab('chart');render();
+}
+function tab(name){
+  element('table').dataset.tab=name;
+  element('chartTab').setAttribute('aria-pressed',String(name==='chart'));
+  element('detailTab').setAttribute('aria-pressed',String(name==='detail'));
+  draw();
+}
+function known(id){return id!=='glass'||state.clue}
+function selectedRoute(){return routes.find(r=>r.from===state.dock&&r.to===state.selected&&known(r.to))}
+function haveSupplies(route){return state.coal>=route.coal&&state.bread>=route.bread}
+function render(){
+  element('dock').textContent='· '+locations[state.dock].name;
+  element('nodes').replaceChildren(...Object.entries(locations).filter(([id])=>known(id)).map(([id,node])=>{
+    const marker=document.createElement('button');
+    marker.className='node'+(id===state.dock?' current':'');
+    marker.style.left=(node.x*100)+'%';
+    marker.style.top=(node.y*100)+'%';
+    marker.setAttribute('aria-pressed',String(id===state.selected));
+    marker.innerHTML='<span class="pin" aria-hidden="true"></span><span class="node-name"></span>';
+    marker.querySelector('.node-name').textContent=node.name;
+    if(id===state.dock) marker.setAttribute('aria-label',node.name+', current dock');
+    marker.onclick=()=>{state.selected=id;state.reviewing=false;state.stale=false;state.notice='';tab('detail');render();element('pane').querySelector('h2').focus()};
+    return marker;
+  }));
+  const route=selectedRoute(), ready=Boolean(route&&state.engine&&haveSupplies(route)&&state.aboard.length);
+  const status=state.stale?'Boarding changed. Review the updated split.':state.notice||(!route
+    ? (state.selected===state.dock?'The ship is docked here.':'Choose an outgoing passage from this dock.')
+    : !state.engine?'Departure blocked. Replace the missing engine block.'
+    : !haveSupplies(route)?'Departure blocked. Bring more supplies aboard.'
+    : 'Ready to depart');
+  const totals=route?`<table class="supplies">
+    <thead><tr><th>Item</th><th>Aboard</th><th>Cost</th><th>After</th></tr></thead>
+    <tbody>${[['Coal',state.coal,route.coal],['Bread',state.bread,route.bread]].map(([item,held,cost])=>
+      `<tr><td>${item}</td><td>${held}</td><td>${cost}</td><td>${held>=cost?held-cost:'<span class="warning">Short '+(cost-held)+'</span>'}</td></tr>`).join('')}</tbody>
+    </table>`:'<p class="cost-empty">Select a direct passage to see its cost.</p>';
+  element('pane').innerHTML=`<div>
+      <p class="heading-label">${state.reviewing?'Confirm passage':'Passage'}</p>
+      <h2 tabindex="-1" class="route">${locations[state.selected].name}</h2>
+      <p class="origin">From ${locations[state.dock].name}</p>
+      <p class="notice ${state.stale||route&&!ready?'bad':''}" role="status">${status}</p>
+      <section class="block"><h3>Supplies</h3>${totals}</section>
+      <section class="block"><h3>Ship condition</h3><ul class="readiness">
+        <li><span class="${state.engine?'ok':'warning'}">${state.engine?'● Engine ready':'● Engine damaged'}</span>${state.engine?'':' · 1 iron block missing'}</li>
+        <li><span class="ok">● Lift ready</span></li>
+      </ul></section>
+      <section class="block"><h3>Boarding</h3><div class="crew-grid">
+        <div><b>Travels aboard · ${state.aboard.length}</b>${state.aboard.map(n=>'<span>'+n+'</span>').join('')}</div>
+        <div><b>Stays ashore · ${state.ashore.length}</b>${state.ashore.map(n=>'<span>'+n+'</span>').join('')||'<span>None</span>'}</div>
+      </div></section>
+    </div>
+    <div class="actions">
+      ${state.reviewing?'<button id="back">Back</button>':''}
+      <button id="advance" class="primary" ${!ready?'disabled':''}>${state.reviewing
+        ?'Confirm departure'+(state.ashore.length?' · Leave '+state.ashore.length+' ashore':'')
+        :state.stale?'Review updated boarding':'Review departure'}</button>
+    </div>`;
+  element('advance').onclick=()=>{
+    if(!state.reviewing){state.reviewing=true;state.stale=false;}
+    else {state.coal-=route.coal;state.bread-=route.bread;state.dock=route.to;state.reviewing=false;state.notice='Arrived at '+locations[route.to].name+'.';}
+    render();element('advance').focus();
+  };
+  if(element('back'))element('back').onclick=()=>{state.reviewing=false;render();element('advance').focus()};
+  draw();
+}
+function draw(){
+  if(!state)return;
+  const canvas=element('chart'),rect=canvas.getBoundingClientRect();
+  if(!rect.width||!rect.height)return;
+  const width=rect.width,height=rect.height,dpr=devicePixelRatio||1;
+  canvas.width=Math.round(width*dpr);canvas.height=Math.round(height*dpr);
+  const ctx=canvas.getContext('2d');ctx.scale(dpr,dpr);
+  const water=ctx.createRadialGradient(width*.52,height*.48,5,width*.52,height*.48,width*.69);
+  water.addColorStop(0,'#27444a');water.addColorStop(1,'#142d33');
+  ctx.fillStyle=water;ctx.fillRect(0,0,width,height);
+  for(let x=14;x<width;x+=20)for(let y=14;y<height;y+=20){
+    ctx.fillStyle=(x%60===14&&y%60===14)?'#62848168':'#75928b28';ctx.fillRect(x,y,1,1);
+  }
+  ctx.lineWidth=1;ctx.strokeStyle='#73969131';ctx.strokeRect(8.5,8.5,width-17,height-17);
+  for(let row=0;row<5;row++){
+    ctx.beginPath();ctx.moveTo(-20,height*(.14+row*.16));
+    ctx.bezierCurveTo(width*.24,height*(row*.16-.11),width*.65,height*(.38+row*.16),width+20,height*(row*.16+.12));
+    ctx.strokeStyle='#73969124';ctx.stroke();
+  }
+  const ry=Math.min(1,width/640), xy=id=>[locations[id].x*width,locations[id].y*height-8];
+  for(const [id,p] of Object.entries(locations)){
+    if(!known(id))continue;
+    const [x,y]=xy(id),s=ry*(id==='farms'?1.36:1.08);
+    ctx.save();ctx.translate(x,y);
+    const shape=rockShapes[p.shape];
+    function rock(dx,dy,fill,outline){
+      ctx.beginPath();
+      shape.forEach(([px,py],i)=>(i?ctx.lineTo(px*s+dx,py*s+dy):ctx.moveTo(px*s+dx,py*s+dy)));
+      ctx.closePath();ctx.fillStyle=fill;ctx.fill();
+      if(outline){ctx.strokeStyle=outline;ctx.stroke()}
+    }
+    rock(0,13*s,'#111f25');
+    rock(0,7*s,'#354949');
+    rock(0,0,['#64705c','#6a805e','#566568','#6c8688'][p.shape],'#a0af8b66');
+    ctx.save();ctx.clip();ctx.strokeStyle='#bdceac4f';ctx.lineWidth=1;
+    for(let i=0;i<5;i++){ctx.beginPath();ctx.moveTo(-56*s,(-20+i*9)*s);ctx.lineTo(-15*s,(-26+i*7)*s);ctx.lineTo(22*s,(-16+i*7)*s);ctx.lineTo(58*s,(-20+i*5)*s);ctx.stroke()}
+    ctx.restore();ctx.restore();
+  }
+  const links=new Set();
+  for(const r of routes){
+    if(!known(r.from)||!known(r.to))continue;
+    const key=[r.from,r.to].sort().join('/');
+    if(links.has(key))continue;
+    links.add(key);
+    const [ax,ay]=xy(r.from),[bx,by]=xy(r.to);
+    const selected=key===[state.dock,state.selected].sort().join('/');
+    ctx.beginPath();ctx.moveTo(ax,ay);ctx.quadraticCurveTo((ax+bx)/2,(ay+by)/2-28*ry,bx,by);
+    ctx.setLineDash(selected?[]:[4,6]);ctx.strokeStyle=selected?'#f0c77c':'#a2b9b3b0';ctx.lineWidth=selected?2:1.5;ctx.stroke();ctx.setLineDash([]);
+  }
+  const cx=width-35,cy=39;
+  ctx.beginPath();ctx.moveTo(cx,cy-11);ctx.lineTo(cx+4,cy+4);ctx.lineTo(cx,cy+1);ctx.lineTo(cx-4,cy+4);ctx.closePath();
+  ctx.fillStyle='#cccbc0';ctx.fill();
+}
+function changeBoarding(){
+  if(state.ashore.length) state.aboard.push(state.ashore.pop());
+  else state.ashore.push(state.aboard.pop());
+  state.stale=state.reviewing||state.stale;state.reviewing=false;state.notice='';render();
+}
+element('reset').onclick=reset;
+element('damage').onclick=()=>{state.engine=!state.engine;state.reviewing=false;state.notice='';render();element('damage').textContent=state.engine?'Damage engine':'Repair engine'};
+element('short').onclick=()=>{state.coal=Math.min(state.coal,12);state.reviewing=false;state.notice='';render()};
+element('clue').onclick=()=>{state.clue=true;state.notice='A chart records a passage from Verdant Isles to Glasswake.';render()};
+element('boarding').onclick=changeBoarding;
+element('chartTab').onclick=()=>tab('chart');
+element('detailTab').onclick=()=>tab('detail');
+new ResizeObserver(draw).observe(element('chart'));
+reset();
+</script>
+</body>
+</html>
