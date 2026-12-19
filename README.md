@@ -3,7 +3,7 @@
 Journey is a Chronicle companion for expeditions through prepared, persistent worlds. The crew travels with an editable ship and physical supplies. Travel and play sessions are independent.
 
 - Minecraft 1.21.10, Fabric Loader 0.19.5, Fabric API 0.138.4+1.21.10, Java 21.
-- Version `0.1.0-dev.42`, a local development build.
+- Version `0.1.0`, prepared public beta on Core 0.4.0.
 - Source: `src/main` (common/server), `src/client` (client-only), tests under `src/test`.
 - Build: `./gradlew build` or Windows `./gradlew.bat build`.
 - Optional helper: `.\dev.ps1 -Task build -Offline`.
@@ -15,3 +15,5 @@ Requires a separately installed Core `io.github.chronicle:chronicle_core:0.4.0`.
 [Chronicle Core](https://github.com/Blunthorn-Modding/Chronicles) · [The Last Council](https://github.com/Blunthorn-Modding/Chronicles-The-Last-Council) · [The Quiet Below](https://github.com/Blunthorn-Modding/Chronicles-The-Quite-Below)
 
 [Contribution workflow](CONTRIBUTING.md): use pull requests into `main` and delete merged branches.
+
+[Release changelog](docs/releases/0.1.0/CHANGELOG.md) and [Modrinth upload guide](docs/releases/0.1.0/PUBLISHING.md).
