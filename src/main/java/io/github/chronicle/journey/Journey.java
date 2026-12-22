@@ -71,6 +71,7 @@ public final class Journey implements ModInitializer {
         JourneyUi.register();
         PirateCannon.register();
         JourneyScenarioContent.register(SCENARIO);
+        io.github.chronicle.core.death.DeathDefaults.register(SCENARIO, io.github.chronicle.core.death.DeathPolicy.defaults());
         if (!mechanicsEnabled()) return;
         if (!ResourceManagerHelper.registerBuiltinResourcePack(Identifier.of("chronicle_journey", "transit"),
                 FabricLoader.getInstance().getModContainer("chronicle_journey").orElseThrow(), ResourcePackActivationType.ALWAYS_ENABLED)) {
