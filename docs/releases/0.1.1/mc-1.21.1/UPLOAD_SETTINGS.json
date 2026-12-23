@@ -1,0 +1,66 @@
+{
+  "format": "Manual upload settings, not a direct API request",
+  "project_id": null,
+  "project_slug": "chronicle-journey",
+  "new_project": null,
+  "name": "Chronicle Journey 0.1.1 ? Minecraft 1.21.1",
+  "version_number": "0.1.1",
+  "version_type": "beta",
+  "game_versions": [
+    "1.21.1"
+  ],
+  "loaders": [
+    "fabric"
+  ],
+  "environment": "client_and_server",
+  "primary_file": "chronicle_journey-mc1.21.1-0.1.1.jar",
+  "changelog_file": "CHANGELOG.md",
+  "license": "MIT",
+  "dependencies": [
+    {
+      "project_id": "1IxL1QzA",
+      "project_slug": "chronicles",
+      "dependency_type": "required",
+      "exact_version_number": "0.4.1",
+      "version_id": null,
+      "instruction": "Select the actual Core 0.4.1 version ID for Minecraft 1.21.1 after uploading Core. The 1.21.10 version ID is incompatible.",
+      "exact_game_versions": [
+        "1.21.1"
+      ]
+    },
+    {
+      "project_id": "P7dR8mSH",
+      "project_slug": "fabric-api",
+      "dependency_type": "required",
+      "tested_version": "0.116.19+1.21.1"
+    },
+    {
+      "project_slug": "simple-voice-chat",
+      "dependency_type": "optional",
+      "tested_version": "fabric-1.21.1-2.6.28"
+    },
+    {
+      "project_slug": "multiworld",
+      "dependency_type": "optional",
+      "instruction": "Use a compatible 1.21.1 release if this optional world-management integration is required; native cross-world integration was not accepted in this release check."
+    },
+    {
+      "project_slug": "icommon",
+      "dependency_type": "optional",
+      "instruction": "Use a compatible 1.21.1 release if this optional world-management integration is required; native cross-world integration was not accepted in this release check."
+    }
+  ],
+  "source_url": "https://github.com/Blunthorn-Modding/Chronicles-Journey",
+  "issues_url": "https://github.com/Blunthorn-Modding/Chronicles-Journey/issues",
+  "project_title": "Chronicle Journey",
+  "categories": [
+    "adventure",
+    "game-mechanics",
+    "social"
+  ],
+  "summary": "A persistent ship expedition for Chronicle: travel prepared worlds with your crew, physical supplies, discoveries, storms and pirate encounters.",
+  "description_file": "MODRINTH_PAGE.md",
+  "wiki_url": "https://github.com/Blunthorn-Modding/Chronicles-Journey/blob/main/docs/SETUP.md",
+  "ownership": "Use the same actual owner/team as the existing Chronicle projects.",
+  "project_instruction": "No public project was found under the proposed slug. Reuse an existing private or pending project if present; otherwise create it using the supplied project page."
+}

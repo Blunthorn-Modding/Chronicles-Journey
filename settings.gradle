@@ -6,3 +6,10 @@ pluginManagement {
     }
 }
 rootProject.name = 'chronicle_journey'
+
+// Minecraft targets are independent Loom subprojects sharing the root source tree.
+['1.21.1', '1.21.10'].each { minecraft ->
+    include(":${minecraft}")
+    project(":${minecraft}").projectDir = file("versions/${minecraft}")
+    project(":${minecraft}").buildFileName = '../../gradle/minecraft.gradle'
+}
