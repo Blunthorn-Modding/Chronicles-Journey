@@ -1,5 +1,12 @@
 # Verification
 
+## Minecraft 1.21.1 and 1.21.10 targets
+
+The multi-version build now checks both Fabric targets with one shared mod version. See [the layout and commands](MULTIVERSION.md). The 1.21.10 gameplay classes remain byte-identical to the 22 December release. The 1.21.1 port passed its ordinary Java suite, native synthetic character-card UI, all mixin-target class loads and combined online-mode server startup with each campaign selected. The optional FancyMenu/SpiffyHUD stack also initialized in the native client.
+
+The 1.21.1 release record is `reports/mc-1.21.1-2026-12-23/REVIEW.md` in the parent workspace. This verification does not replace full multiplayer campaign, production-map, cross-world travel or live voice acceptance on 1.21.1. Existing detailed gameplay evidence below applies to its recorded Minecraft version.
+
+
 ## 0.1.1 release preparation — 22 December 2026
 
 - Full Java 21 offline build passed with **66 tests passed and 0 existing skips**, no failures or errors. Production artifact metadata declares the final version and exact matching Core dependency where applicable.

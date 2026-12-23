@@ -1,5 +1,6 @@
 param(
     [ValidateSet('build', 'test', 'publish', 'tasks')][string]$Task = 'build',
+    [ValidateSet('all','1.21.1','1.21.10')][string]$Minecraft = 'all',
     [switch]$Offline
 )
 $ErrorActionPreference = 'Stop'
@@ -20,11 +21,12 @@ try {
     $gradleArgs = @('-p', $PSScriptRoot, '--console=plain', '--no-daemon', '--no-parallel', '--max-workers=1', '-Dorg.gradle.jvmargs=-Xmx2G')
     if ($Offline) { $gradleArgs += '--offline' }
     if ($Task -eq 'publish') {
-        if (!(Select-String -LiteralPath (Join-Path $PSScriptRoot 'build.gradle') -SimpleMatch 'mavenJava(MavenPublication)' -Quiet)) {
+        if (!(Select-String -LiteralPath (Join-Path $PSScriptRoot 'gradle/minecraft.gradle') -SimpleMatch 'mavenJava(MavenPublication)' -Quiet)) {
             throw 'Publish Core from the Chronicle repository first. Companion publication is a separate release decision.'
         }
         $gradleArgs += 'publishMavenJavaPublicationToWorkspaceRepository'
     } else { $gradleArgs += $Task }
+    if ($Minecraft -ne 'all') { $gradleArgs[-1] = ':' + $Minecraft + ':' + $gradleArgs[-1] }
     & $gradle @gradleArgs
     if ($LASTEXITCODE -ne 0) { throw "Gradle failed with exit code $LASTEXITCODE" }
 } finally {
