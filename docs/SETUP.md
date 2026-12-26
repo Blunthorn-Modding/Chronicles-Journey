@@ -1,6 +1,6 @@
 # Chronicle Journey development setup
 
-First stage Core as described in the repository README. Build with `gradlew.bat build` from the repository root, or use `powershell -NoProfile -ExecutionPolicy Bypass -File ./dev.ps1 -Task build -Offline` with the workspace's cached toolchain. The remapped Journey jar is under `build/libs`. Install it with Core `0.4.1`, Fabric Loader and Fabric API on a disposable test instance. Use the same Journey build on the server and each client.
+First stage Core as described in the repository README. Build with `gradlew.bat build` from the repository root, or use `powershell -NoProfile -ExecutionPolicy Bypass -File ./dev.ps1 -Task build -Offline` with the workspace's cached toolchain. The remapped Journey jar is under `build/libs`. Install it with Core `0.4.2`, Fabric Loader and Fabric API on a disposable test instance. Use the same Journey build on the server and each client.
 
 If the test server has several scenarios installed, use `{"schema":1,"scenarioId":"chronicle_journey:scenario"}` in `config/chronicle/scenario-selection.json`. Use a fresh Journey save. Chronicle records the chosen scenario in the save when it starts.
 
@@ -30,7 +30,7 @@ The left lists support scrolling. Use Core Locations and Regions to mark any new
 
 In **Routes → Route**, cycle **Danger** through Off, Low, Medium and High. The presets start at 5%, 15% and 35%. Set **Incident chance (%)** to any whole number from 0 to 100. Each direction has its own setting. The navigation table shows the danger tier during review and confirmation. Choose **Crew: Unknown** to hide the tier. The chance stays private for every tier.
 
-**Coal fuel** defaults to a rate per route distance unit. **Food** defaults to **Distance × crew**. Each unit entered as **Items** is worth 6 saturation points, the value of one bread. At a rate of 1 and a distance of 5, one traveler needs 30 saturation points and two need 60. The stores can cover that with any mix of plain consumables in Fabric's `#c:foods` tag that supply positive saturation. The table shows both the saturation total and the whole items that will be spent. Cooked beef is worth 12.8 points each, so three pieces cover a 30-point trip.
+**Coal fuel** defaults to a rate per route distance unit. **Food** defaults to **Distance Ã— crew**. Each unit entered as **Items** is worth 6 saturation points, the value of one bread. At a rate of 1 and a distance of 5, one traveler needs 30 saturation points and two need 60. The stores can cover that with any mix of plain consumables in Fabric's `#c:foods` tag that supply positive saturation. The table shows both the saturation total and the whole items that will be spent. Cooked beef is worth 12.8 points each, so three pieces cover a 30-point trip.
 
 For exact item costs, **Stacks** uses that item's own stack size. For pooled food, a stack is 64 bread-equivalent units. Map coordinates position the markers. Enter each passage's distance independently.
 
@@ -75,7 +75,7 @@ The solo review pack contains one prepared dedicated save under `Journey Review 
 
 ## Configuration file reference
 
-The editors save `world/chronicle/journey.json` in schema 12, schema 13 with a custom pirate ship, schema 14 with finite growth enabled, schema 15 with a final destination, schema 16 with a required return, or schema 17 with return-harvest plots. Earlier schemas still load, including earlier Event-based routes and notes. Earlier routes keep danger off until configured. Older readiness components require 100% of their recorded block types. Earlier charts get default marker positions and a route distance of 1 wherever those fields were absent. Schema 5 per-traveler bread and schema 5–6 distance × crew bread become pooled food at the same bread-equivalent quantity. To edit the file directly, stop the server. Replace the illustrative dimension keys, site IDs and revisions with those of your map.
+The editors save `world/chronicle/journey.json` in schema 12, schema 13 with a custom pirate ship, schema 14 with finite growth enabled, schema 15 with a final destination, schema 16 with a required return, or schema 17 with return-harvest plots. Earlier schemas still load, including earlier Event-based routes and notes. Earlier routes keep danger off until configured. Older readiness components require 100% of their recorded block types. Earlier charts get default marker positions and a route distance of 1 wherever those fields were absent. Schema 5 per-traveler bread and schema 5–6 distance Ã— crew bread become pooled food at the same bread-equivalent quantity. To edit the file directly, stop the server. Replace the illustrative dimension keys, site IDs and revisions with those of your map.
 
 ```json
 {

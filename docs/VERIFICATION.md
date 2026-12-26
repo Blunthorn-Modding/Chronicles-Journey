@@ -1,6 +1,11 @@
 # Verification
 
-## Minecraft 1.21.1 and 1.21.10 targets
+## 0.1.2 map setup release preparation - 26 December 2026
+
+The matching set is Core/Council 0.4.2, Quiet Below 0.2.2 and Journey 0.1.2 with exact Core 0.4.2 pins. The gameplay candidate passed 2,453 Java tests across both targets (14 existing Windows symlink skips) and 72 native checks. These include the ordinary organizer setup/recovery/Heart/restart paths, inactive companion behavior, Council voting/lecterns, Journey template/Departure cancellation, and a combined mechanics profile. Final release build, class comparison, metadata and startup receipts are in `reports/map-setup-release-2026-12-26/` in the parent workspace. This record does not claim production-world or full multiplayer campaign acceptance. Publishing/deployment is separate from source merge.
+
+
+## Historical 23 December multi-version verification
 
 The multi-version build now checks both Fabric targets with one shared mod version. See [the layout and commands](MULTIVERSION.md). The 1.21.10 gameplay classes remain byte-identical to the 22 December release. The 1.21.1 port passed its ordinary Java suite, native synthetic character-card UI, all mixin-target class loads and combined online-mode server startup with each campaign selected. The optional FancyMenu/SpiffyHUD stack also initialized in the native client.
 
