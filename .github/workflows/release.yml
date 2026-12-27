@@ -30,9 +30,9 @@ concurrency:
 
 jobs:
   release:
-    uses: Blunthorn-Modding/Chronicles/.github/workflows/modrinth-release.yml@f315b8285c2f3569d54bb939bdb76087a0d3e5dd
+    uses: Blunthorn-Modding/Chronicles/.github/workflows/modrinth-release.yml@19f57b98490490467fe411965fa243e8f2d7b7b2
     with:
-      automation_ref: f315b8285c2f3569d54bb939bdb76087a0d3e5dd
+      automation_ref: 19f57b98490490467fe411965fa243e8f2d7b7b2
       source_ref: ${{ github.event.release.tag_name || inputs.ref || github.sha }}
       publish: ${{ github.event_name == 'release' || (github.event_name == 'workflow_dispatch' && inputs.publish) }}
       channel: ${{ github.event_name == 'release' && (github.event.release.prerelease && 'beta' || 'release') || inputs.channel || 'beta' }}

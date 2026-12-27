@@ -10,7 +10,7 @@ Write for the player, server owner or map organizer deciding whether to update. 
 - Keep AI/agent/development statements, work packages, PR numbers, source commits, test counts, build results and verification reports out of the published changelog. Put that evidence in `docs/VERIFICATION.md` or internal release records.
 - Gameplay AI changes are ordinary features and may be described. The distinction is relevance to the user, not a ban on the word AI.
 
-Write the complete public text in `docs/releases/<mod_version>/CHANGELOG.md`. The workflow uses that committed file for both Minecraft targets; platform/version metadata is supplied separately. If the targets have materially different changes, deliberately choose an appropriate changelog path in the release configuration rather than publishing a relative-link wrapper as the whole note.
+Write the complete public text in `docs/releases/<mod_version>/CHANGELOG.md`. The workflow uses that committed file for both Minecraft targets; platform/version metadata is supplied separately. If the targets have materially different changes, set the changelog pattern to `docs/releases/{version}/mc-{minecraft}/CHANGELOG.md` in `.github/modrinth-release.json` and write the complete public text in each target file. A backport can then stay a short backport note. Do not publish a relative-link wrapper as the whole note.
 
 Before publishing, check that every bullet is a change in this version, that requirements match `gradle.properties`, and that a person installing the mod can understand it without the development conversation. Owner edits already made to a published Modrinth changelog are retained on workflow retries.
 

@@ -13,7 +13,7 @@ The shared workflow and upload helper live in Core. Companion callers pin the au
 ## Prepare a version
 
 1. Change this mod's `mod_version` in `gradle.properties` only when this mod needs a new release. Keep its exact Core dependency unchanged for an ordinary companion update.
-2. Write `docs/releases/<version>/CHANGELOG.md` using [the release-note guidelines](RELEASE_NOTES.md). This is the complete public text; test evidence belongs in VERIFICATION, not the changelog.
+2. Write `docs/releases/<version>/CHANGELOG.md` using [the release-note guidelines](RELEASE_NOTES.md). This is the complete public text; test evidence belongs in VERIFICATION, not the changelog. For different target notes, the configured path also supports `{minecraft}` as described in the guidelines.
 3. If intentionally upgrading Core, verify compatibility, update both `core_version` and `core_dependency`, and set `core_source_ref` to the immutable source commit of that exact Core version. A companion workflow stages that pinned source into a temporary Maven repository only to compile/test the dependency. It does not release Core. Gradle configures both Minecraft subprojects, so both pinned Core artifacts are staged even when a matrix job builds only one companion target. Core itself has no Core source dependency.
 4. Merge through the normal PR route. PR workflows build and test both targets without receiving publication credentials.
 
