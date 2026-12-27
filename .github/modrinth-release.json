@@ -1,0 +1,7 @@
+{
+  "schema": 1,
+  "repository": "Blunthorn-Modding/Chronicles-Journey",
+  "project": "chronicle-journey",
+  "core_source_ref": "3dd9a286be8f0715bc953e0e0c7b4d84777773b4",
+  "changelog": "docs/releases/{version}/CHANGELOG.md"
+}

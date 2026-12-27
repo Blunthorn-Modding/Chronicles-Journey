@@ -16,6 +16,8 @@ Journey registers ordinary respawn as its initial death policy. Organizers can c
 
 [Chronicle Core](https://github.com/Blunthorn-Modding/Chronicles) · [The Last Council](https://github.com/Blunthorn-Modding/Chronicles-The-Last-Council) · [The Quiet Below](https://github.com/Blunthorn-Modding/Chronicles-The-Quite-Below)
 
+[Automated releases](docs/AUTOMATED_RELEASES.md): publish this mod independently for both Minecraft targets. [Release-note guidelines](docs/RELEASE_NOTES.md).
+
 [Contribution workflow](CONTRIBUTING.md): use pull requests into `main` and delete merged branches.
 
 [Release changelog](docs/releases/0.1.2/CHANGELOG.md) and [Modrinth upload guide](docs/releases/0.1.2/PUBLISHING.md).

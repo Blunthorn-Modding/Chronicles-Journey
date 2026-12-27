@@ -1,0 +1,41 @@
+name: Release to Modrinth
+
+on:
+  pull_request:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: Source ref; publication requires v<mod_version> on main history
+        type: string
+        default: main
+        required: true
+      publish:
+        description: Publish to Modrinth (false builds and validates only)
+        type: boolean
+        default: false
+      channel:
+        description: Modrinth channel for a manual run
+        type: choice
+        options: [beta, alpha, release]
+        default: beta
+
+permissions:
+  contents: read
+
+concurrency:
+  group: modrinth-workflow-${{ github.repository }}-${{ github.event.release.tag_name || inputs.ref || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  release:
+    uses: Blunthorn-Modding/Chronicles/.github/workflows/modrinth-release.yml@f07c5f6ef6c62de6d2c3f1258d567972a86bb718
+    with:
+      automation_ref: f07c5f6ef6c62de6d2c3f1258d567972a86bb718
+      source_ref: ${{ github.event.release.tag_name || inputs.ref || github.sha }}
+      publish: ${{ github.event_name == 'release' || (github.event_name == 'workflow_dispatch' && inputs.publish) }}
+      channel: ${{ github.event_name == 'release' && (github.event.release.prerelease && 'beta' || 'release') || inputs.channel || 'beta' }}
+      project_override: ${{ vars.MODRINTH_PROJECT_ID }}
+    secrets:
+      MODRINTH_TOKEN: ${{ github.event_name != 'pull_request' && secrets.MODRINTH_TOKEN || '' }}
