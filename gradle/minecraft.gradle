@@ -75,6 +75,11 @@ tasks.withType(ProcessResources).configureEach {
     filesMatching('fabric.mod.json') { expand version: project.version, core_dependency: core_dependency }
 }
 tasks.named('jar') { from(rootProject.file('LICENSE')); from(rootProject.file('NOTICE')) }
+// Stable archive bytes allow publication retries to verify an existing upload.
+tasks.withType(org.gradle.api.tasks.bundling.AbstractArchiveTask).configureEach {
+    preserveFileTimestamps = false
+    reproducibleFileOrder = true
+}
 
 sourceSets.configureEach { source ->
     ['java', 'resources'].each { kind ->
