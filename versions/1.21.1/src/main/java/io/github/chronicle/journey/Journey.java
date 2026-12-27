@@ -486,6 +486,7 @@ public final class Journey implements ModInitializer {
                     ? JourneyTransit.finish(server, journal, passage) : VesselTransfer.resume(server, journal, id);
             return switch (updated.stage()) {
                 case ARRIVING -> feedback(source, "Journey destination saved: " + id + ". Travelers may reconnect. Resume to move them aboard.");
+                case STOWING -> feedback(source, "Journey deck cargo is ready to stow. Resume the transfer to continue.");
                 case RETIRING -> feedback(source, (updated.passengers() == null ? "Journey destination saved: " : "Journey passengers saved: ")
                         + id + ". Resume to retire the source.");
                 case IN_TRANSIT -> feedback(source, "Journey vessel is underway: " + id + ". " + JourneyTransit.status(server, updated, true));

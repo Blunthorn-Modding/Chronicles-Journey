@@ -204,6 +204,8 @@ final class VesselInspection {
     }
 
     /** A review follows the ship and its inventory. The exact furnace clocks are captured at commitment. */
+    static List<DeckCargo> reviewCargo(List<DeckCargo> cargo) { return cargo; }
+
     static AreaSnapshot forReview(AreaSnapshot source) {
         var equivalent = new LinkedHashMap<Integer, AreaCell>();
         for (int index : source.blockEntities().keySet()) {
@@ -358,7 +360,11 @@ final class VesselInspection {
     }
 
     record Result(AreaSnapshot source, AreaSnapshot landingBefore, AreaSnapshot landingAfter,
-                  int blocks, int blockEntities) {
+                  int blocks, int blockEntities, List<DeckCargo> cargo) {
+        Result(AreaSnapshot source, AreaSnapshot landingBefore, AreaSnapshot landingAfter, int blocks, int blockEntities) {
+            this(source, landingBefore, landingAfter, blocks, blockEntities, List.of());
+        }
+
         String summary() {
             AreaBounds target = landingBefore.bounds();
             return "Vessel inspection passed: " + blocks + " blocks, " + blockEntities + " block entities. Landing in "

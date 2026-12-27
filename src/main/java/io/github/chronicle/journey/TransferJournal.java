@@ -25,7 +25,7 @@ import java.util.concurrent.ThreadLocalRandom;
 /** World-owned evidence for one prepared move. Publication never applies a world effect. */
 final class TransferJournal {
     private static final int MAGIC = 0x4a545246; // JTRF
-    private static final int SCHEMA = 18;
+    private static final int SCHEMA = 19;
     private static final int CHECKSUM_BYTES = 32;
     private static final int MAX_BYTES = 9 * 1024 * 1024;
     private final AtomicDataFile file;
@@ -93,7 +93,7 @@ final class TransferJournal {
         if (voyage != null && voyage.wasCompletedBy(state)) voyage = voyage.finish();
         if (voyage == null && leg != null && savedVoyage != null && savedVoyage.complete()) voyage = savedVoyage;
         var next = new Prepared(UUID.randomUUID(), route, configHash, evidence.source(), evidence.landingBefore(),
-                evidence.landingAfter(), Stage.PREPARED, state != null, stores, passengers, leg, visited, null, null, voyage);
+                evidence.landingAfter(), Stage.PREPARED, state != null, stores, passengers, leg, visited, null, null, voyage, evidence.cargo());
         publish(next);
         return next;
     }
@@ -129,7 +129,7 @@ final class TransferJournal {
                 incident == RouteDanger.Incident.PIRATE_RAID ? plannedRaider : null) : null;
         var firstLeg = transit == null ? live : transitLeg;
         var committed = new Prepared(id, draft.route(), draft.configHash(), firstLeg.source(), firstLeg.landingBefore(), firstLeg.landingAfter(),
-                Stage.PLACING, draft.knownOrigin(), draft.stores(), draft.passengers(), draft.leg(), draft.visited(), incident, transit, draft.returnVoyage());
+                Stage.PLACING, draft.knownOrigin(), draft.stores(), draft.passengers(), draft.leg(), draft.visited(), incident, transit, draft.returnVoyage(), firstLeg.cargo());
         publish(committed);
         return committed;
     }
@@ -208,14 +208,14 @@ final class TransferJournal {
             throw new IllegalStateException("Transit footprints or crew do not match the confirmed passage.");
         }
         var updated = new Prepared(id, draft.route(), draft.configHash(), live.source(), live.landingBefore(), live.landingAfter(),
-                Stage.PLACING, true, List.of(), manifest, draft.leg(), draft.visited(), draft.incident(), null, draft.returnVoyage());
+                Stage.PLACING, true, List.of(), manifest, draft.leg(), draft.visited(), draft.incident(), null, draft.returnVoyage(), live.cargo());
         publish(updated);
         return updated;
     }
 
     Prepared advance(UUID id, Stage expected, Stage next) throws IOException {
         var draft = requirePrepared(id);
-        if (draft.stage() != expected || !expected.canAdvanceTo(next, draft.passengers() != null)
+        if (draft.stage() != expected || !expected.canAdvanceTo(next, draft.passengers() != null, !draft.cargo().isEmpty())
                 || (next == Stage.COMPLETE && draft.transit() != null)) {
             throw new IllegalStateException("Unexpected Journey transfer stage: " + draft.stage() + ".");
         }
@@ -263,7 +263,8 @@ final class TransferJournal {
         try (var out = new DataOutputStream(buffer)) {
             out.writeInt(MAGIC);
             var voyage = draft == null ? null : draft.returnVoyage();
-            out.writeInt(voyage == null ? 17 : SCHEMA);
+            boolean hasCargo = draft != null && !draft.cargo().isEmpty();
+            out.writeInt(hasCargo ? SCHEMA : voyage == null ? 17 : 18);
             out.writeByte(draft == null ? 0 : 1);
             if (draft != null) {
                 out.writeLong(draft.id().getMostSignificantBits());
@@ -312,11 +313,13 @@ final class TransferJournal {
                     out.writeBoolean(raid != null);
                     if (raid != null) raid.write(out);
                 }
+                if (hasCargo) out.writeBoolean(voyage != null);
                 if (voyage != null) {
                     out.writeUTF(voyage.home());
                     out.writeUTF(voyage.destination());
                     out.writeBoolean(voyage.complete());
                 }
+                if (hasCargo) DeckCargo.write(out, draft.cargo());
             }
             out.write(digest(buffer.toByteArray()));
         }
@@ -384,8 +387,10 @@ final class TransferJournal {
                 transit = new Transit(destination, readyAt);
             }
         }
-        var voyage = schema >= 18 ? new ReturnVoyage(in.readUTF(), in.readUTF(), in.readBoolean()) : null;
-        return new Prepared(id, route, hash, source, before, after, stage, knownOrigin, stores, passengers, leg, visited, incident, transit, voyage);
+        var voyage = schema == 18 || schema >= 19 && in.readBoolean()
+                ? new ReturnVoyage(in.readUTF(), in.readUTF(), in.readBoolean()) : null;
+        var cargo = schema >= 19 ? DeckCargo.read(in) : List.<DeckCargo>of();
+        return new Prepared(id, route, hash, source, before, after, stage, knownOrigin, stores, passengers, leg, visited, incident, transit, voyage, cargo);
     }
 
     private static List<StormDebris.Impact> readDebris(DataInputStream in, int schema) throws IOException {
@@ -434,13 +439,15 @@ final class TransferJournal {
     }
 
     enum Stage {
-        PREPARED, PLACING, ARRIVING, RETIRING, IN_TRANSIT, COMPLETE, DISCARDED;
+        PREPARED, PLACING, ARRIVING, RETIRING, IN_TRANSIT, COMPLETE, DISCARDED, STOWING;
 
-        boolean committed() { return this == PLACING || this == ARRIVING || this == RETIRING; }
+        boolean committed() { return this == PLACING || this == ARRIVING || this == STOWING || this == RETIRING; }
 
-        boolean canAdvanceTo(Stage to, boolean passengers) {
-            return (this == PREPARED && to == PLACING) || (this == PLACING && to == (passengers ? ARRIVING : RETIRING))
-                    || (this == ARRIVING && passengers && to == RETIRING)
+        boolean canAdvanceTo(Stage to, boolean passengers, boolean cargo) {
+            var retirement = cargo ? STOWING : RETIRING;
+            return (this == PREPARED && to == PLACING) || (this == PLACING && to == (passengers ? ARRIVING : retirement))
+                    || (this == ARRIVING && passengers && to == retirement)
+                    || (this == STOWING && cargo && to == RETIRING)
                     || (this == RETIRING && to == COMPLETE);
         }
     }
@@ -506,8 +513,18 @@ final class TransferJournal {
     record Prepared(UUID id, String route, String configHash, AreaSnapshot source, AreaSnapshot landingBefore,
                     AreaSnapshot landingAfter, Stage stage, boolean knownOrigin, List<Integer> stores,
                     PassengerManifest passengers, Leg leg, List<String> visited, RouteDanger.Incident incident, Transit transit,
-                    ReturnVoyage returnVoyage) {
+                    ReturnVoyage returnVoyage, List<DeckCargo> cargo) {
+        Prepared(UUID id, String route, String configHash, AreaSnapshot source, AreaSnapshot landingBefore,
+                 AreaSnapshot landingAfter, Stage stage, boolean knownOrigin, List<Integer> stores,
+                 PassengerManifest passengers, Leg leg, List<String> visited, RouteDanger.Incident incident,
+                 Transit transit, ReturnVoyage returnVoyage) {
+            this(id, route, configHash, source, landingBefore, landingAfter, stage, knownOrigin, stores, passengers,
+                    leg, visited, incident, transit, returnVoyage, List.of());
+        }
+
         Prepared {
+            cargo = DeckCargo.validate(cargo, source.bounds());
+            if (stage == Stage.STOWING && cargo.isEmpty()) throw new IllegalArgumentException("Missing deck cargo.");
             if (!AuthoringSite.ID.matcher(route).matches() || !configHash.matches("[0-9a-f]{64}")) {
                 throw new IllegalArgumentException("Invalid Journey route or configuration fingerprint.");
             }
@@ -589,7 +606,7 @@ final class TransferJournal {
             if (next == Stage.COMPLETE && passengers != null && voyage != null
                     && voyage.home().equals(leg.to()) && visited.contains(voyage.destination())) voyage = voyage.finish();
             return new Prepared(id, route, configHash, source, landingBefore, landingAfter, next, knownOrigin, stores, passengers, leg, visits, incident,
-                    transit, voyage);
+                    transit, voyage, next == Stage.COMPLETE || next == Stage.DISCARDED ? List.of() : cargo);
         }
 
         void verify(VesselInspection.Result live) {
@@ -604,6 +621,9 @@ final class TransferJournal {
         }
 
         void verifyLanding(VesselInspection.Result live) {
+            if (!VesselInspection.reviewCargo(cargo).equals(VesselInspection.reviewCargo(live.cargo()))) {
+                throw new IllegalStateException("Aircraft or cushions changed since preparation. Review the passage again.");
+            }
             if (!landingBefore.equals(live.landingBefore())
                     || !VesselInspection.forReview(landingAfter).equals(VesselInspection.forReview(live.landingAfter()))) {
                 throw new IllegalStateException("Landing evidence changed since preparation.");

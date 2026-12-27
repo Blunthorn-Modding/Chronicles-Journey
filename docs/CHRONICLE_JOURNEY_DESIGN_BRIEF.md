@@ -367,9 +367,9 @@ Place each Journey clue at its authored source as a one-time discovery opportuni
 
 ---
 
-## 10. Smaller craft (deferred)
+## 10. Smaller craft
 
-The main ship is a **block-built transferable structure**. The following Immersive Aircraft concepts are outside the initial expedition scope.
+The main ship is a **block-built transferable structure**. The organizer reopened this work for Minecraft 1.21.1 on 27 December 2026. See the [setup guide](SETUP.md#aircraft-and-cushions-on-minecraft-1211) for docking, cushions and the standing crew requirement.
 
 Desired behaviors:
 

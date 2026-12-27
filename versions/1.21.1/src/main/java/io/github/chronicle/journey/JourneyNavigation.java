@@ -223,7 +223,7 @@ final class JourneyNavigation {
             } else {
                 chart.loadingUntil = 0;
             }
-            if (notice.isEmpty()) notice = preview.problem.isEmpty() ? "Ready to depart." : preview.problem;
+            if (notice.isEmpty()) notice = preview.problem.isEmpty() ? preview.readyNotice() : preview.problem;
             view = new JourneyUi.Chart(chart.token, config.vessel().name(), dock.destination(), chart.selected, nodes, edges,
                     totals, preview.condition, preview.aboard, preview.ashore, notice, preview.problem.isEmpty(), chart.review != null,
                     false, checkingDock);
@@ -348,10 +348,18 @@ final class JourneyNavigation {
 
     private record Preview(List<String> aboard, List<String> ashore, List<VesselReadiness.Condition> condition, PassengerManifest manifest,
                            VesselSupplies.Quote quote, List<Integer> stores, String problem, boolean canLoad) {
+        String readyNotice() {
+            var cargo = quote.evidence().cargo();
+            if (cargo.isEmpty()) return "Ready to depart.";
+            long aircraft = cargo.stream().filter(entry -> DeckCargo.aircraft(entry.type())).count();
+            return "Ready to depart. Aircraft: " + aircraft + " · Cushions: " + (cargo.size() - aircraft);
+        }
+
         Review proof(Journey.Setup setup, JourneyConfig.Route route) throws IOException {
             var evidence = quote.evidence();
             return new Review(setup.configHash(), route.id(), manifest, quote.totals(), hash(VesselInspection.forReview(evidence.source())),
-                    hash(evidence.landingBefore()), hash(VesselInspection.forReview(evidence.landingAfter())));
+                    hash(evidence.landingBefore()), hash(VesselInspection.forReview(evidence.landingAfter())),
+                    VesselInspection.reviewCargo(evidence.cargo()));
         }
 
         private static String hash(AreaSnapshot snapshot) throws IOException {
@@ -360,5 +368,5 @@ final class JourneyNavigation {
     }
 
     private record Review(String config, String route, PassengerManifest manifest, List<VesselSupplies.Total> supplies,
-                          String source, String landing, String debit) {}
+                          String source, String landing, String debit, List<DeckCargo> cargo) {}
 }

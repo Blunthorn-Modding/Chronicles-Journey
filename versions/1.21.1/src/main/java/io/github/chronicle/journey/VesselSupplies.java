@@ -122,7 +122,7 @@ final class VesselSupplies {
         }
         var charged = new AreaSnapshot(arrival.bounds(), arrival.palette(), arrival.paletteIndices(), entities);
         return new Quote(new VesselInspection.Result(evidence.source(), evidence.landingBefore(), charged,
-                evidence.blocks(), evidence.blockEntities()), totals);
+                evidence.blocks(), evidence.blockEntities(), evidence.cargo()), totals);
     }
 
     private static Total debit(List<Store> stores, String item, int cost) {

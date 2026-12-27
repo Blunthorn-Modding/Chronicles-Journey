@@ -14,6 +14,19 @@ Create each landing Point in Chronicle's Locations editor. Use **Regions** to ma
 4. Back in **Journey expedition → Routes**, use **Check route** on crossings you want to test against the registered ship. Clear any obstructions it reports and check again.
 5. In **Game setup → Journey rules**, configure boarding, departure confirmation, ship respawns and resource growth. Save each editor to apply its settings.
 
+### Aircraft and cushions on Minecraft 1.21.1
+
+Install Immersive Aircraft and the cushion backport on both clients and server. The tested Fabric versions are Immersive Aircraft 1.8.0+1.21.1 and either Cushion Backport 1.0.5 or Cush Cushions 1.0.0. Journey discovers these optional integrations at runtime.
+
+1. Mark a Core Region inside the hull over the landing deck. Include enough space above and around the parked aircraft for its entire hitbox.
+2. In **Game setup → Ship → Ship**, select that Region under **Aircraft dock** and save. This Region follows the ship. A reusable ship template includes its dock geometry.
+3. Park the aircraft on a solid deck in the dock. Place cushions on the deck anywhere inside the hull. Dismount and stand on a clear deck block before confirming departure.
+4. Review the navigation table. Aircraft entirely outside the ship stay in their world. An occupied, moving, obstructed or partly docked craft blocks departure.
+
+Journey checks the native entity save data before travel and preserves the same UUID, inventory, fuel, damage, upgrades and cushion color. A ship carries up to 32 supported entities with 512 KiB of combined save data. Templates carry the dock layout only. Live craft and seats travel with the current ship, including through transit encounters.
+
+If a committed transfer is interrupted, keep the same mods installed and resume the saved transfer. Journey first saves the destination blocks, then stows the original entities and saves their removal before restoring them on the new deck. A missing mod or conflicting entity identity keeps the transfer reserved for recovery.
+
 ### Finite crops and trees
 
 Select **Game setup → Journey rules → Resource growth**, choose **Crops and trees stay depleted**, and save. This applies throughout every destination world and `journey:transit`, including crops aboard the ship. Ripe crops, berries, mushrooms and trees can still be harvested. Affected plants stop growing through random ticks, bone meal and bee pollination. The rule leaves fishing and animal breeding available. Existing worlds start with normal growth, and switching back resumes growth from the current blocks.
