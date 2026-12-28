@@ -16,7 +16,13 @@ Create each landing Point in Chronicle's Locations editor. Use **Regions** to ma
 
 ### Aircraft and cushions on Minecraft 1.21.1
 
-Install Immersive Aircraft and the cushion backport on both clients and server. The tested Fabric versions are Immersive Aircraft 1.8.0+1.21.1 and either Cushion Backport 1.0.5 or Cush Cushions 1.0.0. Journey discovers these optional integrations at runtime.
+Install Immersive Aircraft and your chosen cushion backport on both clients and server. Journey discovers these optional integrations at runtime. The tested Fabric versions are Immersive Aircraft 1.8.0+1.21.1 and one of the following cushion providers.
+
+- Vanilla Backport 1.2.2 with Platform 1.4.2
+- Cushion Backport 1.0.5
+- Cush Cushions 1.0.0
+
+Use the same provider on both sides. Vanilla Backport and Cush Cushions both register `minecraft:cushion`.
 
 1. Mark a Core Region inside the hull over the landing deck. Include enough space above and around the parked aircraft for its entire hitbox.
 2. In **Game setup → Ship → Ship**, select that Region under **Aircraft dock** and save. This Region follows the ship. A reusable ship template includes its dock geometry.

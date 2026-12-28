@@ -61,7 +61,10 @@ final class DeckTransfer {
         if (!DeckCargo.supported(type)) return false;
         var loader = FabricLoader.getInstance();
         if (DeckCargo.aircraft(type)) return loader.isModLoaded("immersive_aircraft");
-        return loader.isModLoaded(type.equals("minecraft:cushion") ? "cushcush" : "cushionbackport");
+        if (type.equals("minecraft:cushion")) {
+            return loader.isModLoaded("vanillabackport") || loader.isModLoaded("cushcush");
+        }
+        return loader.isModLoaded("cushionbackport");
     }
 
     private static String type(Entity entity) { return Registries.ENTITY_TYPE.getId(entity.getType()).toString(); }
