@@ -31,6 +31,15 @@ record DeckCargo(UUID id, String type, double x, double y, double z, String nbt)
         return type != null && (aircraft(type) || type.equals("cushionbackport:cushion") || type.equals("minecraft:cushion"));
     }
 
+    static void requireSameIdentities(List<DeckCargo> expected, List<DeckCargo> actual) {
+        var identities = new java.util.HashMap<UUID, String>();
+        for (var entry : expected) identities.put(entry.id, entry.type);
+        if (actual.size() != expected.size() || actual.stream().anyMatch(entry -> !entry.type.equals(identities.remove(entry.id)))
+                || !identities.isEmpty()) {
+            throw new IllegalStateException("Reviewed aircraft or cushion identities changed during transit. Restore the missing cargo before continuing.");
+        }
+    }
+
     static List<DeckCargo> validate(List<DeckCargo> cargo, AreaBounds bounds) {
         var ids = new HashSet<UUID>();
         int bytes = 0;

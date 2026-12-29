@@ -1,0 +1,1 @@
+- Update the required Chronicle Core version to **0.4.3** on the server and clients.

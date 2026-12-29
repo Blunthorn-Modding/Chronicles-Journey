@@ -142,7 +142,7 @@ final class TransferJournal {
         }
         var updated = new Prepared(id, draft.route(), draft.configHash(), draft.source(), draft.landingBefore(), draft.landingAfter(),
                 Stage.IN_TRANSIT, draft.knownOrigin(), draft.stores(), draft.passengers(), draft.leg(), draft.visited(),
-                draft.incident(), new Transit(draft.transit().destination(), readyAt, strikes, 0, debris, raid), draft.returnVoyage());
+                draft.incident(), new Transit(draft.transit().destination(), readyAt, strikes, 0, debris, raid), draft.returnVoyage(), draft.cargo());
         publish(updated);
         return updated;
     }
@@ -194,7 +194,20 @@ final class TransferJournal {
     private void publishTransit(Prepared draft, Transit transit) throws IOException {
         publish(new Prepared(draft.id(), draft.route(), draft.configHash(), draft.source(), draft.landingBefore(), draft.landingAfter(),
                 draft.stage(), draft.knownOrigin(), draft.stores(), draft.passengers(), draft.leg(), draft.visited(), draft.incident(), transit,
-                draft.returnVoyage()));
+                draft.returnVoyage(), draft.cargo()));
+    }
+
+    /** Only the native destructive-removal observer may retire a transit cargo identity. */
+    void retireTransitCargo(UUID id, UUID entityId, String type) throws IOException {
+        var draft = requirePrepared(id);
+        if (draft.stage() != Stage.IN_TRANSIT) throw new IllegalStateException("Cargo can only be retired during a live transit encounter.");
+        var existing = draft.cargo().stream().filter(entry -> entry.id().equals(entityId)).findFirst();
+        if (existing.isEmpty()) return;
+        if (!existing.get().type().equals(type)) throw new IllegalStateException("Transit cargo identity changed.");
+        var remaining = draft.cargo().stream().filter(entry -> !entry.id().equals(entityId)).toList();
+        publish(new Prepared(draft.id(), draft.route(), draft.configHash(), draft.source(), draft.landingBefore(), draft.landingAfter(),
+                draft.stage(), draft.knownOrigin(), draft.stores(), draft.passengers(), draft.leg(), draft.visited(), draft.incident(),
+                draft.transit(), draft.returnVoyage(), remaining));
     }
 
     Prepared departTransit(UUID id, long now, VesselInspection.Result live, PassengerManifest manifest) throws IOException {
@@ -207,6 +220,7 @@ final class TransferJournal {
                 || !manifest.travelerIds().equals(draft.passengers().travelerIds()) || !manifest.ashore().equals(draft.passengers().ashore())) {
             throw new IllegalStateException("Transit footprints or crew do not match the confirmed passage.");
         }
+        DeckCargo.requireSameIdentities(draft.cargo(), live.cargo());
         var updated = new Prepared(id, draft.route(), draft.configHash(), live.source(), live.landingBefore(), live.landingAfter(),
                 Stage.PLACING, true, List.of(), manifest, draft.leg(), draft.visited(), draft.incident(), null, draft.returnVoyage(), live.cargo());
         publish(updated);

@@ -103,6 +103,7 @@ final class JourneyTransit {
         var manifest = new PassengerManifest(travelers, original.ashore());
         manifest.validateBounds(origin);
         DockChunks.await(server, List.of(origin, passage.transit().destination()));
+        DeckTransfer.validateTransitCargo(world, passage);
         var evidence = VesselInspection.inspect(server, origin, passage.transit().destination(), manifest.travelerIds());
         VesselTransfer.validateSupported(server, evidence.source(), evidence.landingBefore(), evidence.landingAfter());
         server.getPlayerManager().saveAllPlayerData();

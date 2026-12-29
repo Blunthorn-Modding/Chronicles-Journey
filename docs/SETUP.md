@@ -29,7 +29,7 @@ Use the same provider on both sides. Vanilla Backport and Cush Cushions both reg
 3. Park the aircraft on a solid deck in the dock. Place cushions on the deck anywhere inside the hull. Dismount and stand on a clear deck block before confirming departure.
 4. Review the navigation table. Aircraft entirely outside the ship stay in their world. An occupied, moving, obstructed or partly docked craft blocks departure.
 
-Journey checks the native entity save data before travel and preserves the same UUID, inventory, fuel, damage, upgrades and cushion color. A ship carries up to 32 supported entities with 512 KiB of combined save data. Templates carry the dock layout only. Live craft and seats travel with the current ship, including through transit encounters.
+Journey checks the native entity save data before travel and preserves the same UUID, inventory, fuel, damage, upgrades and cushion color. During a transit encounter, reviewed cargo identities remain in the recovery journal. Observed destructive removal can retire an identity; chunk unloads and server restarts cannot. A missing provider or unexplained missing cargo prevents the next move rather than silently dropping it. A ship carries up to 32 supported entities with 512 KiB of combined save data. Templates carry the dock layout only. Live craft and seats travel with the current ship, including through transit encounters.
 
 If a committed transfer is interrupted, keep the same mods installed and resume the saved transfer. Journey first saves the destination blocks, then stows the original entities and saves their removal before restoring them on the new deck. A missing mod or conflicting entity identity keeps the transfer reserved for recovery.
 
@@ -94,7 +94,7 @@ The solo review pack contains one prepared dedicated save under `Journey Review 
 
 ## Configuration file reference
 
-The editors save `world/chronicle/journey.json` in schema 12, schema 13 with a custom pirate ship, schema 14 with finite growth enabled, schema 15 with a final destination, schema 16 with a required return, or schema 17 with return-harvest plots. Earlier schemas still load, including earlier Event-based routes and notes. Earlier routes keep danger off until configured. Older readiness components require 100% of their recorded block types. Earlier charts get default marker positions and a route distance of 1 wherever those fields were absent. Schema 5 per-traveler bread and schema 5–6 distance Ã— crew bread become pooled food at the same bread-equivalent quantity. To edit the file directly, stop the server. Replace the illustrative dimension keys, site IDs and revisions with those of your map.
+The editors save `world/chronicle/journey.json` in schema 12, schema 13 with a custom pirate ship, schema 14 with finite growth enabled, schema 15 with a final destination, schema 16 with a required return, schema 17 with return-harvest plots, or schema 18 with an Aircraft dock. Earlier schemas still load, including earlier Event-based routes and notes. Earlier routes keep danger off until configured. Older readiness components require 100% of their recorded block types. Earlier charts get default marker positions and a route distance of 1 wherever those fields were absent. Schema 5 per-traveler bread and schema 5–6 distance Ã— crew bread become pooled food at the same bread-equivalent quantity. To edit the file directly, stop the server. Replace the illustrative dimension keys, site IDs and revisions with those of your map.
 
 ```json
 {

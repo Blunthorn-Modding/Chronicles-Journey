@@ -81,6 +81,8 @@ public final class Journey implements ModInitializer {
         JourneyNavigation.register();
         JourneyTravelEvents.register();
         ReturnHarvest.register();
+        net.fabricmc.fabric.api.event.lifecycle.v1.ServerEntityEvents.ENTITY_UNLOAD.register((entity, world) ->
+                DeckTransfer.observeRemoval(entity, world, JOURNALS.get(world.getServer())));
         ServerTickEvents.END_SERVER_TICK.register(server -> {
             var journal = JOURNALS.get(server);
             JourneyTransit.tick(server, journal);

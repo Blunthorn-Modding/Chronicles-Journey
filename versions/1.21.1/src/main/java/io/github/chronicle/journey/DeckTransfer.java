@@ -25,6 +25,27 @@ import net.minecraft.util.math.Vec3d;
 final class DeckTransfer {
     private DeckTransfer() {}
 
+    static void validateTransitCargo(ServerWorld world, TransferJournal.Prepared passage) {
+        for (var entry : passage.cargo()) restore(world, passage.landingAfter().bounds(), entry);
+    }
+
+    static void observeRemoval(Entity entity, ServerWorld world, TransferJournal journal) {
+        var reason = entity.getRemovalReason();
+        if (journal == null || reason == null || !reason.shouldDestroy()) return;
+        try {
+            var passage = journal.current();
+            if (passage == null || passage.stage() != TransferJournal.Stage.IN_TRANSIT
+                    || !world.getRegistryKey().getValue().toString().equals(passage.landingAfter().bounds().dimension())) return;
+            var expected = passage.cargo().stream().filter(entry -> entry.id().equals(entity.getUuid())).findFirst();
+            if (expected.isEmpty() || !expected.get().type().equals(type(entity))) return;
+            // A provider that can no longer read the saved entity must not certify its disappearance.
+            restore(world, passage.landingAfter().bounds(), expected.get());
+            journal.retireTransitCargo(passage.id(), entity.getUuid(), type(entity));
+        } catch (IOException | RuntimeException failure) {
+            org.slf4j.LoggerFactory.getLogger("chronicle_journey").error("Transit cargo removal could not be saved; original evidence retained", failure);
+        }
+    }
+
     static List<DeckCargo> inspect(ServerWorld world, AreaBounds bounds, Set<UUID> travelers) {
         var hull = VesselInspection.box(bounds);
         var cargo = new ArrayList<DeckCargo>();
