@@ -179,7 +179,7 @@ final class VesselTransfer {
         var before = draft.landingBefore();
         var after = draft.landingAfter();
         requireUnbound(server, source.bounds(), before.bounds());
-        if (manifest != null) {
+        if (manifest != null || !draft.cargo().isEmpty()) {
             var footprints = draft.transit() != null && draft.incident() == RouteDanger.Incident.PIRATE_RAID
                     ? List.of(source.bounds(), before.bounds(), JourneyTransit.PIRATE_BERTH) : List.of(source.bounds(), before.bounds());
             DockChunks.await(server, footprints);
@@ -187,8 +187,12 @@ final class VesselTransfer {
         boolean placing = draft.stage() == TransferJournal.Stage.PLACING;
         boolean arriving = draft.stage() == TransferJournal.Stage.ARRIVING;
         Set<UUID> travelers = manifest == null ? Set.of() : manifest.travelerIds();
-        ServerWorld origin = checkedWorld(server, source.bounds(), placing || arriving ? travelers : Set.of());
-        ServerWorld landing = checkedWorld(server, before.bounds(), placing ? Set.of() : travelers);
+        boolean retiring = draft.stage() == TransferJournal.Stage.RETIRING;
+        ServerWorld origin = checkedWorld(server, source.bounds(), placing || arriving ? travelers : Set.of(),
+                retiring ? List.of() : draft.cargo());
+        ServerWorld landing = checkedWorld(server, before.bounds(), placing ? Set.of() : travelers,
+                retiring ? draft.cargo() : List.of());
+        DeckTransfer.crossCheck(server, draft, origin, landing);
         if (manifest != null && !arriving) {
             var expected = placing ? source.bounds() : after.bounds();
             PassengerTravel.requireAt(server, manifest, expected);
@@ -204,11 +208,19 @@ final class VesselTransfer {
         }
         if (arriving) {
             PassengerTravel.arrive(server, draft, origin, landing);
-            VesselInspection.requireVacantOfEntities(origin, source.bounds(), "Source vessel");
+            if (draft.cargo().isEmpty()) VesselInspection.requireVacantOfEntities(origin, source.bounds(), "Source vessel");
+            var next = draft.cargo().isEmpty() ? TransferJournal.Stage.RETIRING : TransferJournal.Stage.STOWING;
+            var updated = journal.advance(id, draft.stage(), next);
+            reserve(server, updated);
+            return updated;
+        }
+        if (draft.stage() == TransferJournal.Stage.STOWING) {
+            DeckTransfer.stow(server, draft, origin, landing);
             var updated = journal.advance(id, draft.stage(), TransferJournal.Stage.RETIRING);
             reserve(server, updated);
             return updated;
         }
+        if (retiring) DeckTransfer.unload(draft, landing);
         AreaSnapshot writing = placing ? after : source;
         ServerWorld world = placing ? landing : origin;
         for (int i = 0; i < writing.cells(); i++) {
@@ -230,7 +242,8 @@ final class VesselTransfer {
         }
         AreaWorldPolicies.durable(server, writing.bounds());
         if (!server.saveAll(true, true, true)) throw new IOException("Minecraft did not confirm the Journey world save.");
-        var next = placing ? (manifest == null ? TransferJournal.Stage.RETIRING : TransferJournal.Stage.ARRIVING)
+        var retirement = draft.cargo().isEmpty() ? TransferJournal.Stage.RETIRING : TransferJournal.Stage.STOWING;
+        var next = placing ? (manifest == null ? retirement : TransferJournal.Stage.ARRIVING)
                 : TransferJournal.Stage.COMPLETE;
         if (next == TransferJournal.Stage.COMPLETE && draft.transit() != null) {
             long start = JourneyTransit.now(server);
@@ -292,10 +305,11 @@ final class VesselTransfer {
 
     static boolean isVanillaSmelter(String id) { return SMELTERS.contains(id); }
 
-    private static ServerWorld checkedWorld(MinecraftServer server, AreaBounds bounds, Set<UUID> travelers) {
+    private static ServerWorld checkedWorld(MinecraftServer server, AreaBounds bounds, Set<UUID> travelers, List<DeckCargo> cargo) {
         ServerWorld world = VesselInspection.loadedWorld(server, bounds);
         AreaWorldPolicies.validate(server, bounds);
-        VesselInspection.requireVacantOfEntities(world, bounds, "Transfer footprint", travelers);
+        if (cargo.isEmpty()) VesselInspection.requireVacantOfEntities(world, bounds, "Transfer footprint", travelers);
+        else DeckTransfer.requireClear(world, bounds, travelers, cargo);
         return world;
     }
 

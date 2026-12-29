@@ -147,10 +147,14 @@ record JourneyConfig(Map<String, Destination> destinations, List<Route> routes, 
     record HarvestPlot(String region, long revision) {}
 
     record Vessel(String name, String initialDestination, String region, long regionRevision, List<BlockPosition> stores,
-                  List<Attachment> chests, List<Attachment> respawnPoints) {
+                  List<Attachment> chests, List<Attachment> respawnPoints, Attachment aircraftDock) {
         static final int MAX_STORES = 16;
         static final int MAX_RESPAWN_POINTS = 32;
         Vessel { stores = List.copyOf(stores); chests = List.copyOf(chests); respawnPoints = List.copyOf(respawnPoints); }
+        Vessel(String name, String initialDestination, String region, long regionRevision, List<BlockPosition> stores,
+               List<Attachment> chests, List<Attachment> respawnPoints) {
+            this(name, initialDestination, region, regionRevision, stores, chests, respawnPoints, null);
+        }
         Vessel(String name, String initialDestination, String region, long regionRevision, List<BlockPosition> stores) {
             this(name, initialDestination, region, regionRevision, stores, List.of(), List.of());
         }
@@ -178,7 +182,7 @@ record JourneyConfig(Map<String, Destination> destinations, List<Route> routes, 
         try { text = StandardCharsets.UTF_8.newDecoder().decode(ByteBuffer.wrap(bytes)).toString(); }
         catch (CharacterCodingException badEncoding) { throw new IllegalArgumentException("Journey configuration must be UTF-8.", badEncoding); }
         JsonObject json = BookConfig.strictObject(text);
-        int schema = (int) integer(json.get("schema"), "schema", 1, 17);
+        int schema = (int) integer(json.get("schema"), "schema", 1, 18);
         boolean editor = schema >= 5;
         JsonObject root = switch (schema) {
             case 1 -> object(json, "configuration", "schema", "destinations", "routes");
@@ -190,7 +194,7 @@ record JourneyConfig(Map<String, Destination> destinations, List<Route> routes, 
             case 14 -> object(json, "configuration", "schema", "destinations", "routes", "requiredComponents", "vessel", "allowAshore", "crewCanDepart", "shipRespawns", "bookClues", "pirateShip", "finiteResources");
             case 15 -> object(json, "configuration", "schema", "destinations", "routes", "requiredComponents", "vessel", "allowAshore", "crewCanDepart", "shipRespawns", "bookClues", "pirateShip", "finiteResources", "finale");
             case 16 -> object(json, "configuration", "schema", "destinations", "routes", "requiredComponents", "vessel", "allowAshore", "crewCanDepart", "shipRespawns", "bookClues", "pirateShip", "finiteResources", "finale", "returnRequired");
-            case 17 -> object(json, "configuration", "schema", "destinations", "routes", "requiredComponents", "vessel", "allowAshore", "crewCanDepart", "shipRespawns", "bookClues", "pirateShip", "finiteResources", "finale", "returnRequired", "harvestPlots");
+            case 17, 18 -> object(json, "configuration", "schema", "destinations", "routes", "requiredComponents", "vessel", "allowAshore", "crewCanDepart", "shipRespawns", "bookClues", "pirateShip", "finiteResources", "finale", "returnRequired", "harvestPlots");
             default -> object(json, "configuration", "schema", "destinations", "routes", "requiredComponents");
         };
 
@@ -267,7 +271,7 @@ record JourneyConfig(Map<String, Destination> destinations, List<Route> routes, 
 
     byte[] encode() {
         var root = new JsonObject();
-        int schema = !harvestPlots.isEmpty() ? 17 : finale != null ? (returnRequired ? 16 : 15) : finiteResources ? 14 : pirateShip == null ? 12 : 13;
+        int schema = vessel != null && vessel.aircraftDock() != null ? 18 : !harvestPlots.isEmpty() ? 17 : finale != null ? (returnRequired ? 16 : 15) : finiteResources ? 14 : pirateShip == null ? 12 : 13;
         root.addProperty("schema", schema);
         var destinationsJson = new JsonArray();
         for (Destination destination : destinations.values()) {
@@ -359,7 +363,9 @@ record JourneyConfig(Map<String, Destination> destinations, List<Route> routes, 
         for (BlockPosition position : vessel.stores()) {
             var store = new JsonObject(); store.addProperty("x", position.x()); store.addProperty("y", position.y()); store.addProperty("z", position.z()); stores.add(store);
         }
-        row.add("stores", stores); row.add("chests", encodeAttachments(vessel.chests())); row.add("respawnPoints", encodeAttachments(vessel.respawnPoints())); return row;
+        row.add("stores", stores); row.add("chests", encodeAttachments(vessel.chests())); row.add("respawnPoints", encodeAttachments(vessel.respawnPoints()));
+        if (vessel.aircraftDock() != null) row.add("aircraftDock", encodeAttachment(vessel.aircraftDock()));
+        return row;
     }
 
     private static JsonObject encodePirateShip(PirateShip.Design ship) {
@@ -408,7 +414,9 @@ record JourneyConfig(Map<String, Destination> destinations, List<Route> routes, 
 
     private static Vessel nullableVessel(JsonElement entry, Map<String, Destination> destinations, int schema) { return entry == null || entry.isJsonNull() ? null : vessel(entry, destinations, schema); }
     private static Vessel vessel(JsonElement entry, Map<String, Destination> destinations, int schema) {
-        JsonObject row = schema >= 8
+        JsonObject row = schema >= 18
+                ? object(entry, "vessel", "name", "initialDestination", "region", "regionRevision", "stores", "chests", "respawnPoints", "aircraftDock")
+                : schema >= 8
                 ? object(entry, "vessel", "name", "initialDestination", "region", "regionRevision", "stores", "chests", "respawnPoints")
                 : object(entry, "vessel", "name", "initialDestination", "region", "regionRevision", "stores");
         String initial = siteId(row, "initialDestination");
@@ -421,20 +429,26 @@ record JourneyConfig(Map<String, Destination> destinations, List<Route> routes, 
         }
         List<Attachment> chests = schema >= 8 ? attachments(row, "chests", Vessel.MAX_STORES - stores.size()) : List.of();
         List<Attachment> respawnPoints = schema >= 8 ? attachments(row, "respawnPoints", Vessel.MAX_RESPAWN_POINTS) : List.of();
-        return new Vessel(string(row, "name", 80), initial, siteId(row, "region"), integer(row.get("regionRevision"), "regionRevision", 1, Long.MAX_VALUE), stores, chests, respawnPoints);
+        Attachment aircraftDock = schema >= 18 ? attachment(row.get("aircraftDock"), "aircraft dock") : null;
+        return new Vessel(string(row, "name", 80), initial, siteId(row, "region"),
+                integer(row.get("regionRevision"), "regionRevision", 1, Long.MAX_VALUE), stores, chests, respawnPoints, aircraftDock);
     }
 
     private static List<Attachment> attachments(JsonObject row, String name, int maximum) {
         var result = new ArrayList<Attachment>(); var ids = new HashSet<String>();
         for (JsonElement entry : array(row, name, maximum)) {
-            JsonObject attachment = object(entry, name + " attachment", "id", "revision", "origin");
-            String id = siteId(attachment, "id");
-            if (!ids.add(id)) throw new IllegalArgumentException("Repeated Journey " + name + " attachment: " + id);
-            JsonElement value = attachment.get("origin");
-            BlockPosition origin = value.isJsonNull() ? null : absolutePosition(object(value, name + " origin", "x", "y", "z"));
-            result.add(new Attachment(id, integer(attachment.get("revision"), "revision", 1, Long.MAX_VALUE), origin));
+            var attachment = attachment(entry, name);
+            if (!ids.add(attachment.id())) throw new IllegalArgumentException("Repeated Journey " + name + " attachment: " + attachment.id());
+            result.add(attachment);
         }
         return List.copyOf(result);
+    }
+
+    private static Attachment attachment(JsonElement entry, String name) {
+        var row = object(entry, name + " attachment", "id", "revision", "origin");
+        JsonElement value = row.get("origin");
+        BlockPosition origin = value.isJsonNull() ? null : absolutePosition(object(value, name + " origin", "x", "y", "z"));
+        return new Attachment(siteId(row, "id"), integer(row.get("revision"), "revision", 1, Long.MAX_VALUE), origin);
     }
 
     private static PirateShip.Design pirateShip(JsonElement value) {

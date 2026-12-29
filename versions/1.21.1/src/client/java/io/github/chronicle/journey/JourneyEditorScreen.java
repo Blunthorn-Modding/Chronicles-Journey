@@ -821,6 +821,12 @@ final class JourneyEditorScreen extends Screen implements CompanionSetupScreen {
             input(x, y + 27, half, "Ship name", value.name, v -> value.name = v);
             button("Initial dock: " + islandLabel(value.initial), x + half + 4, y + 27, width - half - 4, () -> { value.initial = nextIsland(value.initial, ""); clearAndInit(); }, editable());
             button("Hull Region: " + regionLabel(value.region), x, y + 54, width, () -> chooseRegion(value), editable());
+            String dock = value.aircraftDock == null ? "None" : regionLabel(value.aircraftDock.id());
+            button("Aircraft dock: " + dock, x, y + 76, width - 58, () -> pickSite(JourneyUi.SiteKind.REGION,
+                    site -> value.aircraftDock = new JourneyConfig.Attachment(site.id(), site.revision())), editable());
+            button("Clear", x + width - 54, y + 76, 54, () -> { value.aircraftDock = null; clearAndInit(); },
+                    editable() && value.aircraftDock != null);
+            fieldLabels.add(new FieldLabel("Park aircraft inside this Region. Stand on deck before departure.", x, y + 99, width, true));
             return;
         }
         int chestEnd = 1 + value.chests.size();
@@ -1592,6 +1598,7 @@ final class JourneyEditorScreen extends Screen implements CompanionSetupScreen {
                 for (var offset : value.stores()) draft.vessel.stores.add(new Position(offset.x(), offset.y(), offset.z()));
                 draft.vessel.chests.addAll(value.chests());
                 draft.vessel.respawnPoints.addAll(value.respawnPoints());
+                draft.vessel.aircraftDock = value.aircraftDock();
             }
             if (config.pirateShip() != null) {
                 var design = config.pirateShip();
@@ -1639,7 +1646,7 @@ final class JourneyEditorScreen extends Screen implements CompanionSetupScreen {
                 required.add(component.encode(blocks));
             }
             var registration = vessel == null ? null : new JourneyConfig.Vessel(vessel.name.trim(), vessel.initial.trim(), vessel.region,
-                    vessel.regionRevision, vessel.stores.stream().map(Draft::position).toList(), vessel.chests, vessel.respawnPoints);
+                    vessel.regionRevision, vessel.stores.stream().map(Draft::position).toList(), vessel.chests, vessel.respawnPoints, vessel.aircraftDock);
             PirateShip.Design pirateDesign = pirateShip == null ? null
                     : new PirateShip.Design(pirateShip.region, pirateShip.guards, pirateShip.cannons, pirateShip.capture);
             return new JourneyConfig(islands, paths, required, registration, allowAshore, crewCanDepart, shipRespawns,
@@ -1708,7 +1715,7 @@ final class JourneyEditorScreen extends Screen implements CompanionSetupScreen {
             this.basis = basis;
         }
     }
-    private static final class Vessel { String name,initial,region; long regionRevision; final List<Position> stores=new ArrayList<>(); final List<JourneyConfig.Attachment> chests=new ArrayList<>(); final List<JourneyConfig.Attachment> respawnPoints=new ArrayList<>(); Vessel(String name,String initial,String region,long revision){this.name=name;this.initial=initial;this.region=region;regionRevision=revision;} }
+    private static final class Vessel { JourneyConfig.Attachment aircraftDock; String name,initial,region; long regionRevision; final List<Position> stores=new ArrayList<>(); final List<JourneyConfig.Attachment> chests=new ArrayList<>(); final List<JourneyConfig.Attachment> respawnPoints=new ArrayList<>(); Vessel(String name,String initial,String region,long revision){this.name=name;this.initial=initial;this.region=region;regionRevision=revision;} }
     private static final class PirateShipDraft {
         JourneyConfig.Attachment region;
         final List<JourneyConfig.Attachment> guards = new ArrayList<>();

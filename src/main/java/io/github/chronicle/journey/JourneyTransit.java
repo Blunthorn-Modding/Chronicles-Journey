@@ -50,7 +50,7 @@ final class JourneyTransit {
         if (empty == null) return null;
         var after = VesselInspection.retarget(server, paid, empty);
         VesselTransfer.validateSupported(server, paid.source(), empty, after);
-        return new VesselInspection.Result(paid.source(), empty, after, paid.blocks(), paid.blockEntities());
+        return new VesselInspection.Result(paid.source(), empty, after, paid.blocks(), paid.blockEntities(), paid.cargo());
     }
 
     static long now(MinecraftServer server) { return server.getOverworld().getTime(); }

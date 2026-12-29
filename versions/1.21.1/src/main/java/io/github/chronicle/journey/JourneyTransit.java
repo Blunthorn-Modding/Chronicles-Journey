@@ -50,7 +50,7 @@ final class JourneyTransit {
         if (empty == null) return null;
         var after = VesselInspection.retarget(server, paid, empty);
         VesselTransfer.validateSupported(server, paid.source(), empty, after);
-        return new VesselInspection.Result(paid.source(), empty, after, paid.blocks(), paid.blockEntities());
+        return new VesselInspection.Result(paid.source(), empty, after, paid.blocks(), paid.blockEntities(), paid.cargo());
     }
 
     static long now(MinecraftServer server) { return server.getOverworld().getTime(); }
@@ -103,6 +103,7 @@ final class JourneyTransit {
         var manifest = new PassengerManifest(travelers, original.ashore());
         manifest.validateBounds(origin);
         DockChunks.await(server, List.of(origin, passage.transit().destination()));
+        DeckTransfer.validateTransitCargo(world, passage);
         var evidence = VesselInspection.inspect(server, origin, passage.transit().destination(), manifest.travelerIds());
         VesselTransfer.validateSupported(server, evidence.source(), evidence.landingBefore(), evidence.landingAfter());
         server.getPlayerManager().saveAllPlayerData();

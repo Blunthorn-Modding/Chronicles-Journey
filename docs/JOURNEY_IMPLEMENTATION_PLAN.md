@@ -33,7 +33,7 @@ The runner seeds a legacy-layout `journey:probe` world under `world/dimensions/j
 
 A console trial on Multiworld 1.13.1 changed difficulty to Hard through `execute in journey:probe`. The overworld and Journey transit reported Hard until restart and then returned to the fixture's configured Peaceful. The managed world reported Normal throughout. Setting `randomTickSpeed` in the managed world changed its live value from 3 to 5, logged a Multiworld console feedback error, and returned to 3 after restart. The other dimensions kept 3. Treat console changes as a live check and verify any map-specific settings after restarting the actual campaign server.
 
-On 4 December 2026 the organizer deferred Immersive Aircraft. Smaller craft, their docking and their transfer checks return to scope only if the organizer reopens that work. The block-built expedition airship remains the main vessel.
+The organizer reopened Immersive Aircraft on 27 December 2026 for Minecraft 1.21.1. The block-built expedition ship carries parked aircraft in a registered Core Region and unoccupied cushions on deck. See [aircraft and cushions](SETUP.md#aircraft-and-cushions-on-minecraft-1211) for the setup and recovery workflow.
 
 ## Configuration and runtime authority
 

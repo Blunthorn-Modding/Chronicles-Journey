@@ -170,6 +170,7 @@ final class VesselTransfer {
             throws IOException, CommandSyntaxException {
         var draft = journal.requirePrepared(id);
         if (!draft.stage().committed()) throw new IllegalStateException("That transfer is not awaiting a checkpoint.");
+        if (!draft.cargo().isEmpty()) throw new IllegalStateException("Resume this aircraft transfer with the matching Minecraft 1.21.1 build.");
         var manifest = draft.passengers();
         if (manifest == null) requirePilot(server);
         else requirePassengerPilot(server);

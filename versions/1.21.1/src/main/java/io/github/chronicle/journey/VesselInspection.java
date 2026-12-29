@@ -70,7 +70,7 @@ final class VesselInspection {
         ServerWorld targetWorld = loadedWorld(server, target);
         AreaWorldPolicies.validate(server, source);
         AreaWorldPolicies.validate(server, target);
-        requireVacantOfEntities(sourceWorld, source, "Vessel", travelers);
+        var cargo = DeckTransfer.inspect(sourceWorld, source, travelers);
         requireVacantOfEntities(targetWorld, target, "Landing footprint");
 
         var sourceCells = new ArrayList<AreaCell>(source.cells());
@@ -125,7 +125,7 @@ final class VesselInspection {
             }
         }
         if (blocks == 0) throw new IllegalStateException("Vessel Region contains no blocks.");
-        return new Result(snapshot(source, sourceCells), snapshot(target, beforeCells), snapshot(target, afterCells), blocks, blockEntities);
+        return new Result(snapshot(source, sourceCells), snapshot(target, beforeCells), snapshot(target, afterCells), blocks, blockEntities, cargo);
     }
 
     static AreaSnapshot emptyLanding(MinecraftServer server, AreaBounds bounds) {
@@ -204,6 +204,10 @@ final class VesselInspection {
     }
 
     /** A review follows the ship and its inventory. The exact furnace clocks are captured at commitment. */
+    static List<DeckCargo> reviewCargo(List<DeckCargo> cargo) {
+        return cargo.stream().map(DeckTransfer::forReview).toList();
+    }
+
     static AreaSnapshot forReview(AreaSnapshot source) {
         var equivalent = new LinkedHashMap<Integer, AreaCell>();
         for (int index : source.blockEntities().keySet()) {
@@ -358,7 +362,11 @@ final class VesselInspection {
     }
 
     record Result(AreaSnapshot source, AreaSnapshot landingBefore, AreaSnapshot landingAfter,
-                  int blocks, int blockEntities) {
+                  int blocks, int blockEntities, List<DeckCargo> cargo) {
+        Result(AreaSnapshot source, AreaSnapshot landingBefore, AreaSnapshot landingAfter, int blocks, int blockEntities) {
+            this(source, landingBefore, landingAfter, blocks, blockEntities, List.of());
+        }
+
         String summary() {
             AreaBounds target = landingBefore.bounds();
             return "Vessel inspection passed: " + blocks + " blocks, " + blockEntities + " block entities. Landing in "

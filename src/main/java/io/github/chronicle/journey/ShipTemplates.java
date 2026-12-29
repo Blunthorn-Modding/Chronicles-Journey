@@ -64,6 +64,10 @@ public final class ShipTemplates {
                 throw new IllegalArgumentException("Ship template has too many fixtures.");
             }
             layout.stores().forEach(position -> requireLocal(hull, position));
+            if (layout.aircraftDock() != null) {
+                requireLocal(hull, layout.aircraftDock().min());
+                requireLocal(hull, layout.aircraftDock().max());
+            }
             for (var chest : layout.chests()) {
                 requireLocal(hull, chest.min());
                 if (chest.kind() != Kind.CONTAINER || !List.of("minecraft:chest", "minecraft:barrel").contains(chest.expectedBlock())) {
@@ -88,8 +92,18 @@ public final class ShipTemplates {
 
     /** Coordinates here are relative to the minimum corner of the hull Region. */
     public record Layout(List<BlockPosition> stores, List<Fixture> chests, List<Fixture> respawns,
-                         List<Component> components) {
+                         List<Component> components, AircraftDock aircraftDock) {
+        public Layout(List<BlockPosition> stores, List<Fixture> chests, List<Fixture> respawns, List<Component> components) {
+            this(stores, chests, respawns, components, null);
+        }
         public Layout { stores = List.copyOf(stores); chests = List.copyOf(chests); respawns = List.copyOf(respawns); components = List.copyOf(components); }
+    }
+    public record AircraftDock(BlockPosition min, BlockPosition max) {
+        public AircraftDock {
+            if (min == null || max == null || min.x() > max.x() || min.y() > max.y() || min.z() > max.z()) {
+                throw new IllegalArgumentException("Invalid aircraft dock Region.");
+            }
+        }
     }
     public record Fixture(String sourceId, Kind kind, BlockPosition min, BlockPosition max, String expectedBlock,
                           double x, double y, double z, float yaw, float pitch) {
@@ -396,7 +410,13 @@ public final class ShipTemplates {
                         relative(region.max(), component.region().origin(), hull), component.minimumPercent(), component.replacementTag(), component.blocks()));
             }
         }
-        return new Layout(config.vessel().stores(), chests, respawns, components);
+        var attachment = config.vessel().aircraftDock();
+        AircraftDock dock = null;
+        if (attachment != null) {
+            var region = (AuthoringSite.Region) sites.get(attachment.id());
+            dock = new AircraftDock(relative(region.min(), attachment.origin(), hull), relative(region.max(), attachment.origin(), hull));
+        }
+        return new Layout(config.vessel().stores(), chests, respawns, components, dock);
     }
     private static BlockPosition relative(BlockPosition position, BlockPosition origin, AreaBounds hull) {
         if (origin == null) throw new IllegalStateException("Register ship fixtures in the expedition editor before exporting the ship.");
@@ -424,6 +444,11 @@ public final class ShipTemplates {
             if (component.sourceId() != null) result.add(new AuthoringSite.Region(prefix + "_component_" + serial++, dock.dimension(), 1,
                     absolute(dock.min(), component.min()), absolute(dock.min(), component.max())));
         }
+        var aircraftDock = template.layout().aircraftDock();
+        if (aircraftDock != null) {
+            result.add(new AuthoringSite.Region(prefix + "_aircraft", dock.dimension(), 1,
+                    absolute(dock.min(), aircraftDock.min()), absolute(dock.min(), aircraftDock.max())));
+        }
         return List.copyOf(result);
     }
     private static JourneyConfig registered(JourneyConfig existing, Template template, AuthoringSite.Region dock, String destination, List<AuthoringSite> sites) {
@@ -442,7 +467,13 @@ public final class ShipTemplates {
             }
             components.add(new JourneyConfig.Component(source.label(), source.blocks(), region, source.minimumPercent(), source.replacementTag()));
         }
-        var vessel = new JourneyConfig.Vessel(template.label(), destination, dock.id(), dock.revision(), template.layout().stores(), chests, respawns);
+        JourneyConfig.Attachment aircraftDock = null;
+        if (template.layout().aircraftDock() != null) {
+            var site = sites.get(nextRegion);
+            aircraftDock = new JourneyConfig.Attachment(site.id(), site.revision(), dock.min());
+        }
+        var vessel = new JourneyConfig.Vessel(template.label(), destination, dock.id(), dock.revision(),
+                template.layout().stores(), chests, respawns, aircraftDock);
         return new JourneyConfig(existing.destinations(), existing.routes(), components, vessel, existing.allowAshore(), existing.crewCanDepart(),
                 existing.shipRespawns(), existing.bookClues(), existing.pirateShip(), existing.finiteResources(), existing.finale(), existing.returnRequired(), existing.harvestPlots());
     }

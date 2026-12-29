@@ -351,7 +351,8 @@ final class JourneyNavigation {
         Review proof(Journey.Setup setup, JourneyConfig.Route route) throws IOException {
             var evidence = quote.evidence();
             return new Review(setup.configHash(), route.id(), manifest, quote.totals(), hash(VesselInspection.forReview(evidence.source())),
-                    hash(evidence.landingBefore()), hash(VesselInspection.forReview(evidence.landingAfter())));
+                    hash(evidence.landingBefore()), hash(VesselInspection.forReview(evidence.landingAfter())),
+                    VesselInspection.reviewCargo(evidence.cargo()));
         }
 
         private static String hash(AreaSnapshot snapshot) throws IOException {
@@ -360,5 +361,5 @@ final class JourneyNavigation {
     }
 
     private record Review(String config, String route, PassengerManifest manifest, List<VesselSupplies.Total> supplies,
-                          String source, String landing, String debit) {}
+                          String source, String landing, String debit, List<DeckCargo> cargo) {}
 }

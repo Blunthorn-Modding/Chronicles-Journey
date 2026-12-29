@@ -88,13 +88,28 @@ final class VesselSites {
             components.add(new JourneyConfig.Component(requested.label(), blocks, attached,
                     requested.minimumPercent(), requested.replacementTag()));
         }
+        JourneyConfig.Attachment dock = null;
+        if (vessel.aircraftDock() != null) {
+            var requested = vessel.aircraftDock();
+            var region = site(sites, requested, AuthoringSite.Region.class);
+            var prior = sameHull && samePin(old.aircraftDock(), requested) ? old.aircraftDock() : null;
+            dock = attach(requested, prior, region, bounds);
+            aircraftDock(sites, dock, bounds);
+        }
         var registered = new JourneyConfig.Vessel(vessel.name(), vessel.initialDestination(), vessel.region(), vessel.regionRevision(),
-                vessel.stores(), chests, points);
+                vessel.stores(), chests, points, dock);
         var result = new JourneyConfig(draft.destinations(), draft.routes(), components, registered,
                 draft.allowAshore(), draft.crewCanDepart(), draft.shipRespawns(), draft.bookClues(), draft.pirateShip(), draft.finiteResources(),
                 draft.finale(), draft.returnRequired(), draft.harvestPlots());
         storeCells(sites, registered, bounds);
         return result;
+    }
+
+    static net.minecraft.util.math.Box aircraftDock(Map<String, AuthoringSite> sites, JourneyConfig.Attachment dock, AreaBounds bounds) {
+        var region = site(sites, dock, AuthoringSite.Region.class);
+        var min = absolute(bounds, offset(dock, region.min(), bounds));
+        var max = absolute(bounds, offset(dock, region.max(), bounds));
+        return new net.minecraft.util.math.Box(min.getX(), min.getY(), min.getZ(), max.getX() + 1, max.getY() + 1, max.getZ() + 1);
     }
 
     static boolean container(AuthoringSite.Anchor site) {
@@ -115,6 +130,7 @@ final class VesselSites {
 
     static void validate(Map<String, AuthoringSite> sites, JourneyConfig config, AreaBounds bounds) {
         storeCells(sites, config.vessel(), bounds);
+        if (config.vessel().aircraftDock() != null) aircraftDock(sites, config.vessel().aircraftDock(), bounds);
         for (var component : config.requiredComponents()) {
             if (component.region() == null) continue;
             var region = site(sites, component.region(), AuthoringSite.Region.class);
